@@ -1,12 +1,20 @@
 /**
- * Exam Center ES Module — Dual-Mode OET Exam Simulator:
+ * Exam Center ES Module (Clinical Studio 2.0) — Dual-Mode OET Exam Simulator:
  * 1) Full Real-Exam Mock (official OET-on-Computer lengths, phase locks, single-play audio, 2-roleplay Speaking)
- * 2) Quick Exam Sprint (6–20 min shift-friendly exams with identical strict marking & 0–500 scale)
- * 3) Save & Pause / Resume In-Progress Exam (`GET /api/v1/exams/:id`)
- * 4) Writing Revision Loop ("Revise & Re-Grade" with Score-Climb Delta)
- * 5) Multi-pack Reading/Listening Exam #1 & #2 selection + post-exam Listening transcripts
+ * 2) Quick Exam Sprint (shift-friendly exams with identical strict marking & 0–500 scale)
+ * 3) Exam Focus Mode (hides global header & bottom nav mid-exam, zero scroll bleed-through)
+ * 4) Mobile Pane Switcher (<920px) + Full-Height Desktop Split-Screen
+ * 5) Save & Pause / Resume In-Progress Exam (`GET /api/v1/exams/:id`)
+ * 6) Writing Revision Loop ("Revise & Re-Grade" with Score-Climb Delta)
  */
-import { esc, playClinicalAudio, speakText } from "./learn.js";
+import {
+  createVoiceCapture,
+  esc,
+  formatAudioTime,
+  playClinicalAudio,
+  speakText,
+  SVG_ICONS
+} from "./learn.js";
 
 function formatClock(sec) {
   const s = Math.max(0, Math.floor(sec));
@@ -20,18 +28,19 @@ function makeHighlightableHtml(text) {
     .split(/\n+/)
     .map((para) => {
       const sentences = para.split(/(?<=[.!?])\s+/);
-      return `<p style="margin:0 0 8px;">${sentences.map((s) => `<span class="highlightable">${esc(s)}</span>`).join(" ")}</p>`;
+      return `<p style="margin:0 0 9px; line-height:1.65;">${sentences.map((s) => `<span class="highlightable">${esc(s)}</span>`).join(" ")}</p>`;
     })
     .join("");
 }
 
 function wireHighlighters(container) {
-  container.querySelectorAll(".highlightable").forEach((span) => {
+  container?.querySelectorAll(".highlightable").forEach((span) => {
     span.addEventListener("click", () => span.classList.toggle("hl-mark"));
   });
 }
 
 function blockCopyPaste(container) {
+  if (!container) return;
   ["copy", "cut", "paste", "contextmenu"].forEach((ev) => {
     container.addEventListener(ev, (e) => e.preventDefault());
   });
@@ -54,32 +63,35 @@ function countBodyWordsClient(text) {
   return src.trim() ? src.trim().split(/\s+/).filter(Boolean).length : 0;
 }
 
+function setFocusMode(active) {
+  document.body.classList.toggle("exam-focus-mode", Boolean(active));
+}
+
+function capitalize(str) {
+  const s = String(str ?? "");
+  return s ? s[0].toUpperCase() + s.slice(1) : "";
+}
+
+function renderVuBarsHtml() {
+  return `<div class="vu-bars" aria-hidden="true">${Array.from({ length: 7 }, () => `<span class="vu-bar"></span>`).join("")}</div>`;
+}
+
 export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
   let catalog = null;
   let selectedMode = "full"; // "full" | "quick"
   let timerHandle = null;
   let activeSpeech = null;
   let activeAudioEl = null;
-  let mediaRecorder = null;
-  let activeStream = null;
-  let recordingCanceled = false;
-  let recordedChunks = [];
+  let activeVoiceCapture = null;
   let activePauseFn = null;
 
   const launcher = () => document.getElementById("exam-launcher");
   const runner = () => document.getElementById("exam-runner");
 
   function stopActiveRecording() {
-    if (mediaRecorder) {
-      recordingCanceled = true;
-      try {
-        if (mediaRecorder.state !== "inactive") mediaRecorder.stop();
-      } catch { /* ignore */ }
-      mediaRecorder = null;
-    }
-    if (activeStream) {
-      activeStream.getTracks().forEach((t) => t.stop());
-      activeStream = null;
+    if (activeVoiceCapture) {
+      activeVoiceCapture.dispose();
+      activeVoiceCapture = null;
     }
   }
 
@@ -101,30 +113,42 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
     stopActiveRecording();
   }
 
-  function playPatientVoice(patientAudio, fallbackText) {
+  function playPatientVoice(patientAudio, fallbackText, onPlayingChange) {
     if (activeAudioEl) {
       try { activeAudioEl.pause(); } catch { /* ignore */ }
       activeAudioEl = null;
     }
+    const notify = (isPlaying) => {
+      if (onPlayingChange) onPlayingChange(isPlaying);
+    };
     if (patientAudio && patientAudio.audioBase64) {
       try {
         const mime = patientAudio.mime || "audio/wav";
         const audio = new Audio(`data:${mime};base64,${patientAudio.audioBase64}`);
         activeAudioEl = audio;
-        audio.play().catch(() => speakText(fallbackText, 0.96));
+        audio.onended = () => notify(false);
+        audio.onpause = () => notify(false);
+        audio.onerror = () => notify(false);
+        notify(true);
+        audio.play().catch(() => {
+          notify(true);
+          speakText(fallbackText, 0.96, () => notify(false));
+        });
         return;
       } catch { /* fall through to browser TTS */ }
     }
-    speakText(fallbackText, 0.96);
+    notify(true);
+    speakText(fallbackText, 0.96, () => notify(false));
   }
 
   function renderRunnerError(title, message, onRetry) {
+    setFocusMode(false);
     runner().innerHTML = `
       <div class="card">
         <div class="alert alert-red"><strong>${esc(title)}:</strong> ${esc(message)}</div>
         <div class="row">
-          ${onRetry ? `<button class="btn btn-primary btn-sm" id="exam-err-retry">Retry</button>` : ""}
-          <button class="btn btn-outline btn-sm" id="exam-err-exit">Back to Exam Center</button>
+          ${onRetry ? `<button type="button" class="btn btn-primary btn-sm" id="exam-err-retry">Retry</button>` : ""}
+          <button type="button" class="btn btn-outline btn-sm" id="exam-err-exit">Back to Exam Center</button>
         </div>
       </div>
     `;
@@ -135,6 +159,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
   function exitRunner() {
     activePauseFn = null;
     clearActiveTimers();
+    setFocusMode(false);
     runner().classList.add("hidden");
     runner().innerHTML = "";
     launcher().classList.remove("hidden");
@@ -178,8 +203,8 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
         if (sp.subtest === "reading") {
           const packs = catalog.readingExams[selectedMode] ?? [];
           pickerHtml = `
-            <div class="field" style="margin-top:8px;">
-              <label for="pick-reading-pack">Reading Exam Pack</label>
+            <div class="field" style="margin-top:10px; margin-bottom:0;">
+              <label for="pick-reading-pack">Exam Pack</label>
               <select id="pick-reading-pack">
                 ${packs.map((p) => `<option value="${esc(p.baseId ?? p.id)}">${esc(p.title)}</option>`).join("")}
               </select>
@@ -188,8 +213,8 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
         } else if (sp.subtest === "listening") {
           const packs = catalog.listeningExams[selectedMode] ?? [];
           pickerHtml = `
-            <div class="field" style="margin-top:8px;">
-              <label for="pick-listening-pack">Listening Exam Pack</label>
+            <div class="field" style="margin-top:10px; margin-bottom:0;">
+              <label for="pick-listening-pack">Exam Pack</label>
               <select id="pick-listening-pack">
                 ${packs.map((p) => `<option value="${esc(p.baseId ?? p.id)}">${esc(p.title)}</option>`).join("")}
               </select>
@@ -197,7 +222,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
           `;
         } else if (sp.subtest === "writing") {
           pickerHtml = `
-            <div class="field" style="margin-top:8px;">
+            <div class="field" style="margin-top:10px; margin-bottom:0;">
               <label for="pick-writing-case">Clinical Case Notes (${catalog.writingCases.length} cases)</label>
               <select id="pick-writing-case">
                 ${catalog.writingCases.map((c) => `<option value="${esc(c.id)}">[${c.profession.toUpperCase()}] ${esc(c.title)}</option>`).join("")}
@@ -206,7 +231,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
           `;
         } else if (sp.subtest === "speaking") {
           pickerHtml = `
-            <div class="field" style="margin-top:8px;">
+            <div class="field" style="margin-top:10px; margin-bottom:0;">
               <label for="pick-speaking-card">${selectedMode === "full" ? "Roleplay 1 (Roleplay 2 follows automatically)" : "Roleplay Scenario"}</label>
               <select id="pick-speaking-card">
                 ${catalog.roleplayCards.map((c) => `<option value="${esc(c.id)}">[${c.profession.toUpperCase()}] ${esc(c.title)}</option>`).join("")}
@@ -215,20 +240,20 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
           `;
         }
         return `
-          <div class="card-soft" style="display:flex; flex-direction:column; justify-content:space-between;">
+          <div class="card" style="margin-bottom:0; display:flex; flex-direction:column; justify-content:space-between; gap:14px;">
             <div>
-              <div class="row-between" style="margin-bottom:6px;">
-                <span class="pill ${selectedMode === "full" ? "red" : ""}">${esc(sp.subtest.toUpperCase())} · ${sp.totalMinutes} MIN</span>
-                <span class="pill neutral">${esc(sp.questionCountLabel)}</span>
+              <div class="row-between" style="margin-bottom:8px;">
+                <span class="pill ${selectedMode === "full" ? "slate" : ""}">${esc(sp.subtest.toUpperCase())} · ${sp.totalMinutes} MIN</span>
+                <span class="meta-eyebrow">${esc(sp.questionCountLabel)}</span>
               </div>
-              <h3 style="margin:0 0 6px; font-size:15.5px;">${esc(sp.label)}</h3>
-              <ul style="margin:0 0 8px 18px; padding:0; font-size:12.5px; color:var(--muted);">
+              <h3 class="section-title" style="margin-bottom:6px;">${esc(sp.label)}</h3>
+              <ul style="margin:0 0 4px 18px; padding:0; font-size:13px; color:var(--muted);">
                 ${sp.strictRules.map((r) => `<li style="margin-bottom:3px;">${esc(r)}</li>`).join("")}
               </ul>
               ${pickerHtml}
             </div>
-            <button class="btn btn-primary" style="margin-top:10px; width:100%;" data-launch-subtest="${esc(sp.subtest)}">
-              Start ${esc(sp.label)}
+            <button type="button" class="btn btn-primary" style="width:100%;" data-launch-subtest="${esc(sp.subtest)}">
+              Start ${esc(capitalize(sp.subtest))}
             </button>
           </div>
         `;
@@ -262,7 +287,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
 
     launcher().classList.add("hidden");
     runner().classList.remove("hidden");
-    runner().innerHTML = `<div class="card"><div class="muted">Preparing ${esc(mode)} ${esc(subtest)} exam environment…</div></div>`;
+    runner().innerHTML = `<div class="card"><div class="row muted"><span class="spinner"></span><span>Preparing ${esc(mode)} ${esc(subtest)} exam environment…</span></div></div>`;
 
     try {
       const data = await api("/api/v1/exams/start", { method: "POST", body: payload });
@@ -276,7 +301,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
     clearActiveTimers();
     launcher().classList.add("hidden");
     runner().classList.remove("hidden");
-    runner().innerHTML = `<div class="card"><div class="muted">Restoring your saved exam session…</div></div>`;
+    runner().innerHTML = `<div class="card"><div class="row muted"><span class="spinner"></span><span>Restoring your saved exam session…</span></div></div>`;
     try {
       const data = await api(`/api/v1/exams/${encodeURIComponent(examId)}`);
       openRunnerForPayload(data.session.subtest, data);
@@ -286,6 +311,8 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
   }
 
   function openRunnerForPayload(subtest, data) {
+    setFocusMode(true);
+    window.scrollTo({ top: 0, behavior: "instant" });
     if (subtest === "reading") startReadingRunner(data);
     else if (subtest === "listening") startListeningRunner(data);
     else if (subtest === "writing") startWritingRunner(data);
@@ -293,10 +320,11 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
   }
 
   function renderErrorCard(msg) {
+    setFocusMode(false);
     runner().innerHTML = `
       <div class="card">
         <div class="alert alert-red">${esc(msg)}</div>
-        <button class="btn btn-outline" id="exam-back-err">Back to Exam Center</button>
+        <button type="button" class="btn btn-outline" id="exam-back-err">Back to Exam Center</button>
       </div>
     `;
     document.getElementById("exam-back-err")?.addEventListener("click", exitRunner);
@@ -314,6 +342,21 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
         onExpire();
       }
     }, 1000);
+  }
+
+  function wireMobilePaneSwitcher(splitEl, tabA, tabB, initialPane = "a") {
+    const apply = (pane) => {
+      splitEl?.classList.toggle("pane-a-active", pane === "a");
+      splitEl?.classList.toggle("pane-b-active", pane === "b");
+      tabA?.classList.toggle("active", pane === "a");
+      tabB?.classList.toggle("active", pane === "b");
+      tabA?.setAttribute("aria-selected", String(pane === "a"));
+      tabB?.setAttribute("aria-selected", String(pane === "b"));
+    };
+    tabA?.addEventListener("click", () => apply("a"));
+    tabB?.addEventListener("click", () => apply("b"));
+    apply(initialPane);
+    return apply;
   }
 
   // =========================================================================
@@ -337,79 +380,106 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
       initialRemaining = null;
 
       runner().innerHTML = `
-        <div class="exam-bar">
-          <div>
-            <strong>${esc(spec.label)}</strong>
-            <div class="small" style="opacity:0.85;">${esc(phase.label)} · Click any sentence to highlight · Copy/paste disabled</div>
+        <div class="exam-sticky-shell">
+          <div class="exam-bar">
+            <div class="exam-bar-info">
+              <div class="exam-bar-title">${esc(spec.label)}</div>
+              <div class="exam-bar-sub">${esc(phase.label)} · Tap any sentence to highlight · Copy/paste off</div>
+            </div>
+            <div class="exam-bar-actions">
+              <span class="exam-clock" id="rd-clock">--:--</span>
+              ${
+                isPartA
+                  ? `<button type="button" class="btn btn-amber btn-sm" id="rd-lock-next">Lock Part A &rarr; B &amp; C</button>`
+                  : `<button type="button" class="btn btn-primary btn-sm" id="rd-submit-btn">Submit Reading</button>`
+              }
+              <button type="button" class="btn btn-ghost btn-sm" id="rd-pause-btn">Pause</button>
+            </div>
           </div>
-          <div class="row">
-            <span class="exam-clock" id="rd-clock">--:--</span>
-            ${
-              isPartA
-                ? `<button class="btn btn-amber btn-sm" id="rd-lock-next">Lock Part A &rarr; Parts B &amp; C</button>`
-                : `<button class="btn btn-primary btn-sm" id="rd-submit-btn">Submit Reading Exam</button>`
-            }
-            <button class="btn btn-ghost btn-sm" id="rd-pause-btn">Save &amp; Pause</button>
+
+          <div class="mobile-pane-tabs">
+            <div class="segmented-control full" role="tablist" aria-label="Reading exam panes">
+              <button type="button" class="seg-btn active" id="rd-tab-a" role="tab" aria-selected="true">${isPartA ? "Texts A–D" : "Passages"}</button>
+              <button type="button" class="seg-btn" id="rd-tab-b" role="tab" aria-selected="false">Questions (0/${qs.length})</button>
+            </div>
           </div>
         </div>
 
-        <div class="exam-split">
-          <div class="card exam-pane-scroll no-copy" id="rd-texts-pane">
+        <div class="exam-split pane-a-active" id="rd-split">
+          <div class="card exam-pane-scroll exam-pane-a no-copy" id="rd-texts-pane">
             ${
               isPartA
                 ? `
-                  <div class="row" style="margin-bottom:10px;">
-                    ${exam.partATexts.map((t, i) => `<button class="btn btn-sm ${i === activePartATextIdx ? "btn-primary" : "btn-outline"}" data-text-tab="${i}">${esc(t.label)}</button>`).join("")}
+                  <div class="exam-pane-sticky-head">
+                    <div class="segmented-control full" role="tablist" aria-label="Part A clinical texts">
+                      ${exam.partATexts.map((t, i) => `<button type="button" class="seg-btn ${i === activePartATextIdx ? "active" : ""}" data-text-tab="${i}">${esc(t.label)}</button>`).join("")}
+                    </div>
                   </div>
                   <div id="rd-text-body">
-                    <h3 style="margin:0 0 8px; font-size:15.5px;">${esc(exam.partATexts[activePartATextIdx].label)}: ${esc(exam.partATexts[activePartATextIdx].title)}</h3>
+                    <h3 class="section-title" style="margin-bottom:10px;">${esc(exam.partATexts[activePartATextIdx].label)}: ${esc(exam.partATexts[activePartATextIdx].title)}</h3>
                     ${makeHighlightableHtml(exam.partATexts[activePartATextIdx].body)}
                   </div>
                 `
                 : `
-                  <h3 style="margin:0 0 8px; font-size:15px;">Part B — Clinical Workplace Extracts</h3>
+                  <h3 class="section-title" style="margin-bottom:10px;">Part B — Clinical Workplace Extracts</h3>
                   ${exam.partBExtracts.map((b) => `
-                    <div class="card-soft" style="margin-bottom:10px;">
+                    <div class="list-row-col">
                       <strong>${esc(b.title)}</strong>
-                      <div class="small" style="margin-top:4px;">${makeHighlightableHtml(b.body)}</div>
+                      <div class="small">${makeHighlightableHtml(b.body)}</div>
                     </div>
                   `).join("")}
-                  <h3 style="margin:12px 0 8px; font-size:15px;">Part C — Healthcare Articles</h3>
+                  <h3 class="section-title" style="margin:18px 0 10px;">Part C — Healthcare Articles</h3>
                   ${exam.partCArticles.map((art) => `
-                    <div class="card-soft" style="margin-bottom:12px;">
-                      <h4 style="margin:0 0 4px;">${esc(art.title)}</h4>
-                      <div class="muted small" style="margin-bottom:8px;">${esc(art.subtitle)}</div>
-                      ${art.paragraphs.map((p) => `<div class="small" style="margin-bottom:6px;"><strong>[${esc(p.id)}]</strong> ${makeHighlightableHtml(p.text)}</div>`).join("")}
+                    <div class="list-row-col">
+                      <h4 style="margin:0; font-family:var(--font-display); font-size:15px;">${esc(art.title)}</h4>
+                      <div class="muted small">${esc(art.subtitle)}</div>
+                      ${art.paragraphs.map((p) => `<div class="small" style="margin-top:4px;"><strong>[${esc(p.id)}]</strong> ${makeHighlightableHtml(p.text)}</div>`).join("")}
                     </div>
                   `).join("")}
                 `
             }
           </div>
 
-          <div class="card exam-pane-scroll" id="rd-qs-pane">
-            <div class="row-between" style="margin-bottom:8px;">
-              <h3 class="section-title" style="margin:0;">${isPartA ? `Part A Questions (${qs.length})` : `Parts B & C Questions (${qs.length})`}</h3>
+          <div class="card exam-pane-scroll exam-pane-b" id="rd-qs-pane">
+            <div class="exam-pane-sticky-head row-between">
+              <h3 class="section-title" style="margin:0;">${isPartA ? `Part A (${qs.length} Qs)` : `Parts B &amp; C (${qs.length} Qs)`}</h3>
               <span class="pill neutral" id="rd-answered-count">0/${qs.length} answered</span>
             </div>
-            ${qs.map((q, idx) => `
-              <div class="card-soft" style="margin-bottom:10px;">
-                <div class="small" style="font-weight:700; margin-bottom:6px;">Q${idx + 1} [Part ${esc(q.part)}]. ${esc(q.prompt)}</div>
-                ${
-                  q.inputKind === "choice" && q.options
-                    ? `<div class="choice-list">
-                        ${q.options.map((o) => `
-                          <button type="button" class="choice-btn ${answers[q.id] === o.key ? "selected" : ""}" data-qid="${esc(q.id)}" data-val="${esc(o.key)}">
-                            <strong>${esc(o.key)}.</strong><span>${esc(o.text)}</span>
-                          </button>
-                        `).join("")}
-                      </div>`
-                    : `<input type="text" data-qinput="${esc(q.id)}" value="${esc(answers[q.id] ?? "")}" placeholder="Type exact short answer / text letter (A-D)..." autocomplete="off" spellcheck="false" />`
-                }
-              </div>
-            `).join("")}
+            <div>
+              ${qs.map((q, idx) => {
+                const isCompact4 =
+                  q.inputKind === "choice" &&
+                  Array.isArray(q.options) &&
+                  q.options.length === 4 &&
+                  q.options.every((o) => String(o.text ?? "").length <= 14);
+                return `
+                  <div class="q-block">
+                    <div class="q-prompt"><span class="q-num-badge">Q${idx + 1} · Part ${esc(q.part)}</span>${esc(q.prompt)}</div>
+                    ${
+                      q.inputKind === "choice" && q.options
+                        ? `<div class="choice-list ${isCompact4 ? "choice-grid-4" : ""}">
+                            ${q.options.map((o) => `
+                              <button type="button" class="choice-btn ${answers[q.id] === o.key ? "selected" : ""}" data-qid="${esc(q.id)}" data-val="${esc(o.key)}">
+                                <strong>${esc(o.key)}</strong><span>${esc(o.text)}</span>
+                              </button>
+                            `).join("")}
+                          </div>`
+                        : `<input type="text" data-qinput="${esc(q.id)}" value="${esc(answers[q.id] ?? "")}" placeholder="Type exact word or number from the text…" autocomplete="off" spellcheck="false" />`
+                    }
+                  </div>
+                `;
+              }).join("")}
+            </div>
           </div>
         </div>
       `;
+
+      wireMobilePaneSwitcher(
+        document.getElementById("rd-split"),
+        document.getElementById("rd-tab-a"),
+        document.getElementById("rd-tab-b"),
+        "a"
+      );
 
       const textsPane = document.getElementById("rd-texts-pane");
       wireHighlighters(textsPane);
@@ -418,7 +488,12 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
       const updateCount = () => {
         const done = qs.filter((q) => (answers[q.id] ?? "").trim().length > 0).length;
         const cEl = document.getElementById("rd-answered-count");
-        if (cEl) cEl.textContent = `${done}/${qs.length} answered`;
+        if (cEl) {
+          cEl.textContent = `${done}/${qs.length} answered`;
+          cEl.className = `pill ${done === qs.length ? "green" : "neutral"}`;
+        }
+        const tabB = document.getElementById("rd-tab-b");
+        if (tabB) tabB.textContent = `Questions (${done}/${qs.length})`;
       };
       updateCount();
 
@@ -427,10 +502,10 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
           activePartATextIdx = Number(btn.dataset.textTab);
           const t = exam.partATexts[activePartATextIdx];
           runner().querySelectorAll("[data-text-tab]").forEach((b, i) => {
-            b.className = `btn btn-sm ${i === activePartATextIdx ? "btn-primary" : "btn-outline"}`;
+            b.classList.toggle("active", i === activePartATextIdx);
           });
           const bodyEl = document.getElementById("rd-text-body");
-          bodyEl.innerHTML = `<h3 style="margin:0 0 8px; font-size:15.5px;">${esc(t.label)}: ${esc(t.title)}</h3>${makeHighlightableHtml(t.body)}`;
+          bodyEl.innerHTML = `<h3 class="section-title" style="margin-bottom:10px;">${esc(t.label)}: ${esc(t.title)}</h3>${makeHighlightableHtml(t.body)}`;
           wireHighlighters(bodyEl);
         });
       });
@@ -476,6 +551,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
           });
         } catch { /* ignore */ }
         exitRunner();
+        window.showOetToast?.("Reading exam saved — resume anytime from Study Hub.");
         if (onDataChanged) await onDataChanged();
       };
       activePauseFn = saveAndPause;
@@ -483,7 +559,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
       const submitReading = async () => {
         activePauseFn = null;
         clearActiveTimers();
-        runner().innerHTML = `<div class="card"><div class="muted">Scoring ${exam.questions.length} Reading answers on official 0–500 scale…</div></div>`;
+        runner().innerHTML = `<div class="card"><div class="row muted"><span class="spinner"></span><span>Scoring ${exam.questions.length} Reading answers on official 0–500 scale…</span></div></div>`;
         try {
           const res = await api(`/api/v1/exams/${session.id}/submit`, {
             method: "POST",
@@ -573,63 +649,104 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
       const { questions, tracks } = getPhaseQuestionsAndTracks(phase.id);
       const phaseDuration = initialRemaining ?? phase.durationSeconds;
       initialRemaining = null;
+      const headingText = /\bQs?\b|\bQuestions?\b/i.test(phase.label)
+        ? phase.label
+        : `${phase.label} (${questions.length} Qs)`;
 
       runner().innerHTML = `
-        <div class="exam-bar">
-          <div>
-            <strong>${esc(spec.label)}</strong>
-            <div class="small" style="opacity:0.85;">${esc(phase.label)} · Single-play audio · One-way section lock</div>
-          </div>
-          <div class="row">
-            <span class="exam-clock" id="ls-clock">--:--</span>
-            ${
-              isLast
-                ? `<button class="btn btn-primary btn-sm" id="ls-submit-btn">Submit Listening Exam</button>`
-                : `<button class="btn btn-amber btn-sm" id="ls-next-phase">Lock Section &rarr; Next</button>`
-            }
-            <button class="btn btn-ghost btn-sm" id="ls-pause-btn">Save &amp; Pause</button>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="alert alert-blue" style="margin-bottom:10px;">
-            <strong>Single-Play Audio Control:</strong> Click Play once to hear the clinical consultation/extract. In Full Real-Exam mode, each track plays once with no rewind (full transcripts unlock immediately after submission).
-          </div>
-          ${tracks.map((tr) => `
-            <div class="card-soft" style="margin-bottom:8px;">
-              <div class="row-between">
-                <strong>${esc(tr.title)}</strong>
-                <button class="btn btn-primary btn-sm" data-play-track="${esc(tr.id)}" ${session.mode === "full" && playedTracks.has(tr.id) ? "disabled" : ""}>
-                  ${playedTracks.has(tr.id) && session.mode === "full" ? "Played (Single-Play Locked)" : "Play Audio Track"}
-                </button>
-              </div>
-              <div class="muted small" id="track-status-${esc(tr.id)}" style="margin-top:4px;">Ready to play (${tr.dialogue.length} spoken lines).</div>
+        <div class="exam-sticky-shell">
+          <div class="exam-bar">
+            <div class="exam-bar-info">
+              <div class="exam-bar-title">${esc(spec.label)}</div>
+              <div class="exam-bar-sub">${esc(phase.label)} · ${session.mode === "full" ? "Single-play audio · One-way lock" : "Quick sprint · Replay allowed"}</div>
             </div>
-          `).join("")}
-        </div>
-
-        <div class="card">
-          <h3 class="section-title">${esc(phase.label)} (${questions.length} Questions)</h3>
-          ${questions.map((q, idx) => `
-            <div class="card-soft" style="margin-bottom:10px;">
-              <div class="small" style="font-weight:700; margin-bottom:6px;">Q${idx + 1}. ${esc(q.prompt)}</div>
+            <div class="exam-bar-actions">
+              <span class="exam-clock" id="ls-clock">--:--</span>
               ${
-                q.inputKind === "choice" && q.options
-                  ? `<div class="choice-list">
-                      ${q.options.map((o) => `
-                        <button type="button" class="choice-btn ${answers[q.id] === o.key ? "selected" : ""}" data-qid="${esc(q.id)}" data-val="${esc(o.key)}">
-                          <strong>${esc(o.key)}.</strong><span>${esc(o.text)}</span>
-                        </button>
-                      `).join("")}
-                    </div>`
-                  : `<input type="text" data-qinput="${esc(q.id)}" value="${esc(answers[q.id] ?? "")}" placeholder="Type exact word(s)/number you hear..." autocomplete="off" spellcheck="false" />`
+                isLast
+                  ? `<button type="button" class="btn btn-primary btn-sm" id="ls-submit-btn">Submit Listening</button>`
+                  : `<button type="button" class="btn btn-amber btn-sm" id="ls-next-phase">Lock Section &rarr; Next</button>`
               }
+              <button type="button" class="btn btn-ghost btn-sm" id="ls-pause-btn">Pause</button>
             </div>
-          `).join("")}
+          </div>
+        </div>
+
+        <div class="exam-content-wrap">
+          <div class="card">
+            <div class="row-between" style="margin-bottom:10px;">
+              <div>
+                <h3 class="section-title" style="margin-bottom:2px;">Clinical Audio Tracks</h3>
+                <div class="muted small">${session.mode === "full" ? "Full Mock enforces official single-play audio (no rewind). Full transcripts unlock right after submission." : "Press Play on each extract and answer below. Full transcripts unlock after submission."}</div>
+              </div>
+              <span class="pill ${session.mode === "full" ? "slate" : "blue"}">${session.mode === "full" ? "Single-Play Lock" : "Sprint Audio"}</span>
+            </div>
+
+            <div style="display:flex; flex-direction:column; gap:10px;">
+              ${tracks.map((tr) => {
+                const locked = session.mode === "full" && playedTracks.has(tr.id);
+                return `
+                  <div class="audio-player">
+                    <button type="button" class="audio-play-orb" data-play-track="${esc(tr.id)}" aria-label="Play ${esc(tr.title)}" ${locked ? "disabled" : ""}>
+                      ${SVG_ICONS.play}
+                    </button>
+                    <div class="audio-center">
+                      <div class="audio-top-meta">
+                        <span class="audio-title-line">${esc(tr.title)}</span>
+                        <span class="row" style="gap:6px; flex-shrink:0;">
+                          <span class="eq-bars" id="track-eq-${esc(tr.id)}"><span></span><span></span><span></span></span>
+                          <span class="tabular" id="track-time-${esc(tr.id)}">00:00</span>
+                        </span>
+                      </div>
+                      <div class="audio-track-bar readonly" id="track-bar-${esc(tr.id)}">
+                        <div class="audio-track-fill" id="track-fill-${esc(tr.id)}" style="width:${locked ? 100 : 0}%;"></div>
+                      </div>
+                      <div class="muted small" id="track-status-${esc(tr.id)}">${locked ? "Played · Single-play locked" : "Ready to play"}</div>
+                    </div>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="row-between" style="margin-bottom:6px;">
+              <h3 class="section-title" style="margin:0;">${esc(headingText)}</h3>
+              <span class="pill neutral" id="ls-answered-count">0/${questions.length} answered</span>
+            </div>
+            <div>
+              ${questions.map((q, idx) => `
+                <div class="q-block">
+                  <div class="q-prompt"><span class="q-num-badge">Q${idx + 1}</span>${esc(q.prompt)}</div>
+                  ${
+                    q.inputKind === "choice" && q.options
+                      ? `<div class="choice-list">
+                          ${q.options.map((o) => `
+                            <button type="button" class="choice-btn ${answers[q.id] === o.key ? "selected" : ""}" data-qid="${esc(q.id)}" data-val="${esc(o.key)}">
+                              <strong>${esc(o.key)}</strong><span>${esc(o.text)}</span>
+                            </button>
+                          `).join("")}
+                        </div>`
+                      : `<input type="text" data-qinput="${esc(q.id)}" value="${esc(answers[q.id] ?? "")}" placeholder="Type exact word(s) or number you hear…" autocomplete="off" spellcheck="false" />`
+                  }
+                </div>
+              `).join("")}
+            </div>
+          </div>
         </div>
       `;
 
       let currentRemainingSec = phaseDuration;
+
+      const updateCount = () => {
+        const done = questions.filter((q) => (answers[q.id] ?? "").trim().length > 0).length;
+        const cEl = document.getElementById("ls-answered-count");
+        if (cEl) {
+          cEl.textContent = `${done}/${questions.length} answered`;
+          cEl.className = `pill ${done === questions.length ? "green" : "neutral"}`;
+        }
+      };
+      updateCount();
 
       runner().querySelectorAll("[data-play-track]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -639,13 +756,17 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
           playedTracks.add(tid);
           if (session.mode === "full") {
             btn.disabled = true;
-            btn.textContent = "Playing (Single-Play)...";
             api(`/api/v1/exams/${session.id}/checkpoint`, {
               method: "POST",
               body: { nextPhase: phase.id, answers, playedTracks: [...playedTracks] }
             }).catch(() => {});
           }
           const st = document.getElementById(`track-status-${tid}`);
+          const eq = document.getElementById(`track-eq-${tid}`);
+          const timeEl = document.getElementById(`track-time-${tid}`);
+          const fillEl = document.getElementById(`track-fill-${tid}`);
+
+          runner().querySelectorAll(".eq-bars").forEach((el) => el.classList.remove("playing"));
           if (activeSpeech) activeSpeech.stop();
           activeSpeech = playClinicalAudio({
             api,
@@ -653,11 +774,22 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
             dialogue: tr.dialogue,
             rate: 1.0,
             onStatus: (msg) => {
-              if (st) st.textContent = msg;
+              if (st) st.textContent = session.mode === "full" ? `${msg} · Single-play` : msg;
+            },
+            onProgress: ({ state, currentTime, duration, pct }) => {
+              const playing = state === "playing";
+              eq?.classList.toggle("playing", playing);
+              if (fillEl) fillEl.style.width = `${pct}%`;
+              if (timeEl) {
+                timeEl.textContent = duration > 0
+                  ? `${formatAudioTime(currentTime)} / ${formatAudioTime(duration)}`
+                  : formatAudioTime(currentTime);
+              }
             },
             onDone: () => {
-              if (st) st.textContent = "Track complete.";
-              if (session.mode === "full") btn.textContent = "Played (Single-Play Locked)";
+              eq?.classList.remove("playing");
+              if (fillEl) fillEl.style.width = "100%";
+              if (st) st.textContent = session.mode === "full" ? "Played · Single-play locked" : "Track complete";
             }
           });
         });
@@ -668,11 +800,13 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
           answers[btn.dataset.qid] = btn.dataset.val;
           btn.parentElement.querySelectorAll(".choice-btn").forEach((b) => b.classList.remove("selected"));
           btn.classList.add("selected");
+          updateCount();
         });
       });
       runner().querySelectorAll("[data-qinput]").forEach((inp) => {
         inp.addEventListener("input", () => {
           answers[inp.dataset.qinput] = inp.value;
+          updateCount();
         });
       });
 
@@ -701,6 +835,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
           });
         } catch { /* ignore */ }
         exitRunner();
+        window.showOetToast?.("Listening exam saved — resume anytime from Study Hub.");
         if (onDataChanged) await onDataChanged();
       };
       activePauseFn = saveAndPause;
@@ -708,7 +843,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
       const submitListening = async () => {
         activePauseFn = null;
         clearActiveTimers();
-        runner().innerHTML = `<div class="card"><div class="muted">Scoring ${exam.questions.length} Listening answers…</div></div>`;
+        runner().innerHTML = `<div class="card"><div class="row muted"><span class="spinner"></span><span>Scoring ${exam.questions.length} Listening answers…</span></div></div>`;
         try {
           const res = await api(`/api/v1/exams/${session.id}/submit`, {
             method: "POST",
@@ -746,43 +881,44 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
   }
 
   function renderObjectiveReport(res, label) {
+    setFocusMode(false);
     const passed = res.bandMeta?.passed;
     runner().innerHTML = `
       <div class="card">
-        <div class="row-between" style="margin-bottom:10px;">
+        <div class="row-between" style="margin-bottom:14px;">
           <div>
             <span class="pill ${passed ? "green" : "amber"}">${esc(label)} · Band ${esc(res.band)}</span>
-            <h2 class="score-hero-num" style="margin:6px 0 2px; font-size:26px;">${res.scaledScore} / 500 &nbsp;<span class="muted small" style="font-weight:600;">(${res.rawCorrect}/${res.totalQuestions} · ${res.accuracyPct}%)</span></h2>
+            <h2 class="score-hero-num" style="margin:6px 0 2px; font-size:28px;">${res.scaledScore} / 500 <span class="muted small" style="font-weight:600;">(${res.rawCorrect}/${res.totalQuestions} · ${res.accuracyPct}%)</span></h2>
             <div class="muted">${passed ? "Grade B Ready!" : `${res.pointsToGradeB} points needed for Grade B (350). Missed items added to your Mistake Clinic.`}</div>
           </div>
           <div class="row">
-            <button class="btn btn-outline btn-sm" id="obj-open-clinic">Review in Mistake Clinic</button>
-            <button class="btn btn-primary btn-sm" id="obj-back-btn">Back to Exam Center</button>
+            <button type="button" class="btn btn-outline btn-sm" id="obj-open-clinic">Review in Mistake Clinic</button>
+            <button type="button" class="btn btn-primary btn-sm" id="obj-back-btn">Back to Exam Center</button>
           </div>
         </div>
 
-        <div class="grid-4" style="margin-bottom:12px;">
+        <div class="grid-4" style="margin-bottom:16px;">
           ${["A", "B", "C"].map((part) => `
             <div class="subtest-card">
-              <div class="muted small">Part ${part}</div>
+              <div class="meta-eyebrow">Part ${part}</div>
               <div class="subtest-score">${res.byPart[part].correct}/${res.byPart[part].total}</div>
             </div>
           `).join("")}
           <div class="subtest-card">
-            <div class="muted small">OET Grade</div>
+            <div class="meta-eyebrow">OET Grade</div>
             <div class="subtest-score">${esc(res.band)}</div>
           </div>
         </div>
 
         ${
           res.transcripts?.length
-            ? `<details style="margin-bottom:14px;">
+            ? `<details style="margin-bottom:16px;">
                  <summary class="btn btn-outline btn-sm" style="display:inline-flex; cursor:pointer;">Study Post-Exam Listening Transcripts (${res.transcripts.length} extracts)</summary>
                  <div style="margin-top:10px;">
                    ${res.transcripts.map((t) => `
-                     <div class="card-soft" style="margin-bottom:8px;">
+                     <div class="list-row-col">
                        <strong class="small">${esc(t.title)}</strong>
-                       ${t.dialogue.map((l) => `<div class="small" style="margin-top:3px;"><strong>${esc(l.speaker)}:</strong> ${esc(l.line)}</div>`).join("")}
+                       ${t.dialogue.map((l) => `<div class="small"><strong>${esc(l.speaker)}:</strong> ${esc(l.line)}</div>`).join("")}
                      </div>
                    `).join("")}
                  </div>
@@ -790,17 +926,19 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
             : ""
         }
 
-        <h3 class="section-title">Item-by-Item Answer Key &amp; Rationales</h3>
-        ${res.items.map((it, idx) => `
-          <div class="card-soft" style="margin-bottom:6px; border-left:4px solid ${it.verdict === "correct" ? "var(--green)" : "var(--red)"};">
-            <div class="row-between">
-              <strong class="small">Q${idx + 1} [Part ${esc(it.part)}]</strong>
-              <span class="pill ${it.verdict === "correct" ? "green" : "red"}">${it.verdict === "correct" ? "1/1" : "0/1"}</span>
+        <h3 class="section-title" style="margin-bottom:8px;">Item-by-Item Answer Key &amp; Rationales</h3>
+        <div>
+          ${res.items.map((it, idx) => `
+            <div class="list-row-col" style="padding-left:12px; border-left:3.5px solid ${it.verdict === "correct" ? "var(--green)" : "var(--red)"};">
+              <div class="row-between">
+                <strong class="small">Q${idx + 1} · Part ${esc(it.part)}</strong>
+                <span class="pill ${it.verdict === "correct" ? "green" : "red"}">${it.verdict === "correct" ? "1/1" : "0/1"}</span>
+              </div>
+              <div class="small">Your answer: <code>${esc(it.userAnswer || "(blank)")}</code> · Official key: <strong>${esc(it.correctAnswer)}</strong></div>
+              <div class="muted small">${esc(it.rationale)}</div>
             </div>
-            <div class="small">Your answer: <code>${esc(it.userAnswer || "(blank)")}</code> &nbsp;|&nbsp; Official key: <strong>${esc(it.correctAnswer)}</strong></div>
-            <div class="muted small">${esc(it.rationale)}</div>
-          </div>
-        `).join("")}
+          `).join("")}
+        </div>
       </div>
     `;
     document.getElementById("obj-back-btn")?.addEventListener("click", exitRunner);
@@ -825,77 +963,97 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
       const phase = isLockedPhase ? spec.phases[0] : spec.phases[1];
       const phaseDuration = initialRemaining ?? phase.durationSeconds;
       initialRemaining = null;
+      const initWords = countBodyWordsClient(draft);
 
       runner().innerHTML = `
-        <div class="exam-bar">
-          <div>
-            <strong>${esc(spec.label)} — ${esc(caseNotes.title)}</strong>
-            <div class="small" style="opacity:0.85;">${esc(phase.label)} · Spellcheck OFF · Body-word target 180–200${data.parentAttemptId && typeof data.previousScore === "number" ? ` · Revising previous ${data.previousScore}/500 draft` : data.parentAttemptId ? " · Revising previous draft" : ""}</div>
+        <div class="exam-sticky-shell">
+          <div class="exam-bar">
+            <div class="exam-bar-info">
+              <div class="exam-bar-title">${esc(spec.label)} — ${esc(caseNotes.title)}</div>
+              <div class="exam-bar-sub">${esc(phase.label)} · Spellcheck OFF · Target 180–200 body words${data.parentAttemptId && typeof data.previousScore === "number" ? ` · Revising ${data.previousScore}/500 draft` : ""}</div>
+            </div>
+            <div class="exam-bar-actions">
+              <span class="exam-clock" id="wr-clock">--:--</span>
+              ${
+                isLockedPhase
+                  ? `<button type="button" class="btn btn-amber btn-sm" id="wr-unlock-now">Start Writing &rarr;</button>`
+                  : `<button type="button" class="btn btn-primary btn-sm" id="wr-submit-btn">Submit Letter</button>`
+              }
+              <button type="button" class="btn btn-ghost btn-sm" id="wr-pause-btn">Pause</button>
+            </div>
           </div>
-          <div class="row">
-            <span class="exam-clock" id="wr-clock">--:--</span>
-            ${
-              isLockedPhase
-                ? `<button class="btn btn-amber btn-sm" id="wr-unlock-now">Finish Reading &rarr; Start Writing</button>`
-                : `<button class="btn btn-primary btn-sm" id="wr-submit-btn">Submit Letter for Strict Grading</button>`
-            }
-            <button class="btn btn-ghost btn-sm" id="wr-pause-btn">Save &amp; Pause</button>
+
+          <div class="mobile-pane-tabs">
+            <div class="segmented-control full" role="tablist" aria-label="Writing exam panes">
+              <button type="button" class="seg-btn ${isLockedPhase ? "active" : ""}" id="wr-tab-a" role="tab" aria-selected="${isLockedPhase}">Case Notes</button>
+              <button type="button" class="seg-btn ${!isLockedPhase ? "active" : ""}" id="wr-tab-b" role="tab" aria-selected="${!isLockedPhase}">Letter (${initWords}w)</button>
+            </div>
           </div>
         </div>
 
         ${
           isLockedPhase
             ? `<div class="lock-banner">
-                 <strong>Official OET Reading Time Active:</strong> Read the clinical case notes carefully and decide which facts to keep vs. cut. The letter editor and highlighter unlock automatically when the timer reaches 00:00 (or click "Finish Reading &rarr; Start Writing" when ready).
+                 <strong>Official OET Reading Time Active:</strong> Study the case notes and decide which facts to keep vs. cut. Your editor unlocks automatically at 00:00 (or tap <strong>Start Writing &rarr;</strong> when ready).
                </div>`
             : ""
         }
 
-        <div class="exam-split">
-          <div class="card exam-pane-scroll" id="wr-notes-pane">
-            <div class="row-between" style="margin-bottom:8px;">
+        <div class="exam-split ${isLockedPhase ? "pane-a-active" : "pane-b-active"}" id="wr-split">
+          <div class="card exam-pane-scroll exam-pane-a" id="wr-notes-pane">
+            <div class="exam-pane-sticky-head row-between">
               <h3 class="section-title" style="margin:0;">Clinical Case Notes</h3>
-              <span class="pill ${isLockedPhase ? "amber" : "green"}">${isLockedPhase ? "Highlighter Locked" : "Click lines to highlight"}</span>
+              <span class="pill ${isLockedPhase ? "amber" : "green"}">${isLockedPhase ? "Reading Only" : "Tap to highlight"}</span>
             </div>
-            <div class="small" style="margin-bottom:8px;"><strong>Patient:</strong> ${esc(caseNotes.patientName)} (${esc(caseNotes.patientAgeSex)}) &nbsp;|&nbsp; <strong>To:</strong> ${esc(caseNotes.recipientRole)}</div>
+            <div class="small" style="margin-bottom:10px;"><strong>Patient:</strong> ${esc(caseNotes.patientName)} (${esc(caseNotes.patientAgeSex)}) · <strong>To:</strong> ${esc(caseNotes.recipientRole)}</div>
             <div class="alert alert-blue small">${esc(caseNotes.taskPrompt)}</div>
-            ${caseNotes.sections.map((s) => `
-              <div class="card-soft" style="margin-bottom:8px;">
-                <strong class="small">${esc(s.heading)}</strong>
-                <ul style="margin:4px 0 0 18px; padding:0; font-size:13px;">
-                  ${s.bullets.map((b) => `<li style="margin-bottom:3px;"><span class="${isLockedPhase ? "" : "highlightable"}">${esc(b)}</span></li>`).join("")}
-                </ul>
-              </div>
-            `).join("")}
+            <div>
+              ${caseNotes.sections.map((s) => `
+                <div class="list-row-col">
+                  <strong class="small">${esc(s.heading)}</strong>
+                  <ul style="margin:2px 0 0 18px; padding:0; font-size:13.5px;">
+                    ${s.bullets.map((b) => `<li style="margin-bottom:4px;"><span class="${isLockedPhase ? "" : "highlightable"}">${esc(b)}</span></li>`).join("")}
+                  </ul>
+                </div>
+              `).join("")}
+            </div>
           </div>
 
-          <div class="card">
-            <div class="row-between" style="margin-bottom:8px;">
+          <div class="card exam-pane-scroll exam-pane-b" style="display:flex; flex-direction:column;">
+            <div class="row-between" style="margin-bottom:10px;">
               <h3 class="section-title" style="margin:0;">Your Referral Letter</h3>
-              <span class="pill neutral" id="wr-word-pill">0 body words (target 180–200)</span>
+              <span class="pill neutral" id="wr-word-pill">${initWords} body words · 180–200</span>
             </div>
             <div id="wr-inline-alert"></div>
             <textarea
               id="wr-editor"
               rows="18"
+              style="flex:1 1 auto;"
               spellcheck="false"
               autocomplete="off"
               autocorrect="off"
               autocapitalize="off"
               ${isLockedPhase ? "disabled" : ""}
-              placeholder="${isLockedPhase ? "Editor locked during Reading Time..." : "Write your formal OET clinical referral letter here (spellcheck disabled like real OET on Computer)..."}"
+              placeholder="${isLockedPhase ? "Editor locked during Reading Time…" : "Write your formal OET clinical referral letter here (spellcheck disabled like real OET on Computer)…"}"
             >${esc(draft)}</textarea>
-            <div class="row-between" style="margin-top:8px;">
-              <div class="muted small">Spellcheck OFF · Body-only count excludes date, address, Re:, Dear, and sign-off.</div>
+            <div class="row-between" style="margin-top:10px;">
+              <div class="muted small">Spellcheck OFF · Ctrl/Cmd+S saves draft · Body words exclude header &amp; sign-off.</div>
               ${
                 !isLockedPhase && sampleCPlusLetter
-                  ? `<button class="btn btn-outline btn-sm" id="wr-load-sample">Load Sample C+ Letter</button>`
+                  ? `<button type="button" class="btn btn-outline btn-sm" id="wr-load-sample">Load Sample C+ Letter</button>`
                   : ""
               }
             </div>
           </div>
         </div>
       `;
+
+      wireMobilePaneSwitcher(
+        document.getElementById("wr-split"),
+        document.getElementById("wr-tab-a"),
+        document.getElementById("wr-tab-b"),
+        isLockedPhase ? "a" : "b"
+      );
 
       if (!isLockedPhase) {
         wireHighlighters(document.getElementById("wr-notes-pane"));
@@ -908,11 +1066,24 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
         const bw = countBodyWordsClient(draft);
         const pill = document.getElementById("wr-word-pill");
         if (pill) {
-          pill.textContent = `${bw} body words (target 180–200)`;
+          pill.textContent = `${bw} body words · 180–200`;
           pill.className = `pill ${bw >= 170 && bw <= 215 ? "green" : bw > 240 ? "red" : "neutral"}`;
         }
+        const tabB = document.getElementById("wr-tab-b");
+        if (tabB) tabB.textContent = `Letter (${bw}w)`;
       };
       editor?.addEventListener("input", updateWords);
+      editor?.addEventListener("keydown", (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+          e.preventDefault();
+          api(`/api/v1/exams/${session.id}/checkpoint`, {
+            method: "POST",
+            body: { nextPhase: isLockedPhase ? "reading_lock" : "writing_active", draft, remainingSeconds: currentRemainingSec }
+          })
+            .then(() => window.showOetToast?.("Draft saved."))
+            .catch(() => {});
+        }
+      });
       updateWords();
 
       document.getElementById("wr-load-sample")?.addEventListener("click", () => {
@@ -944,6 +1115,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
           });
         } catch { /* ignore */ }
         exitRunner();
+        window.showOetToast?.("Writing draft saved — resume anytime from Study Hub.");
         if (onDataChanged) await onDataChanged();
       };
       activePauseFn = saveAndPause;
@@ -963,7 +1135,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
         }
         activePauseFn = null;
         clearActiveTimers();
-        runner().innerHTML = `<div class="card"><div class="muted">Running strict 6-criteria OET Writing rubric + safety omission &amp; copy-paste audit…</div></div>`;
+        runner().innerHTML = `<div class="card"><div class="row muted"><span class="spinner"></span><span>Running strict 6-criteria OET Writing rubric + safety omission &amp; copy-paste audit…</span></div></div>`;
         try {
           const res = await api(`/api/v1/exams/${session.id}/submit`, {
             method: "POST",
@@ -1001,6 +1173,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
   }
 
   function renderWritingReport(res, label, mode) {
+    setFocusMode(false);
     const passed = res.bandMeta?.passed;
     const deltaHtml =
       typeof res.scoreDelta === "number" && res.previousScore !== null
@@ -1011,16 +1184,16 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
 
     runner().innerHTML = `
       <div class="card">
-        <div class="row-between" style="margin-bottom:12px;">
+        <div class="row-between" style="margin-bottom:14px;">
           <div>
             <span class="pill ${passed ? "green" : "amber"}">${esc(label)} · Band ${esc(res.band)}</span>
-            <h2 class="score-hero-num" style="margin:6px 0 2px; font-size:26px;">${res.scaledScore} / 500 &nbsp;<span class="muted small" style="font-weight:600;">(${res.rawTotal}/${res.fullMarks} raw · ${res.bodyWordCount} body words)</span></h2>
+            <h2 class="score-hero-num" style="margin:6px 0 2px; font-size:28px;">${res.scaledScore} / 500 <span class="muted small" style="font-weight:600;">(${res.rawTotal}/${res.fullMarks} raw · ${res.bodyWordCount} body words)</span></h2>
             <div class="muted">${passed ? "Grade B Ready!" : `${res.pointsToGradeB} points needed for Grade B (350).`}</div>
           </div>
           <div class="row">
-            <button class="btn btn-amber btn-sm" id="wr-revise-btn">Revise &amp; Re-Grade This Letter</button>
-            <button class="btn btn-outline btn-sm" id="wr-open-clinic">Mistake Clinic</button>
-            <button class="btn btn-primary btn-sm" id="wr-back-btn">Back to Exam Center</button>
+            <button type="button" class="btn btn-amber btn-sm" id="wr-revise-btn">Revise &amp; Re-Grade This Letter</button>
+            <button type="button" class="btn btn-outline btn-sm" id="wr-open-clinic">Mistake Clinic</button>
+            <button type="button" class="btn btn-primary btn-sm" id="wr-back-btn">Back to Exam Center</button>
           </div>
         </div>
 
@@ -1028,8 +1201,8 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
         ${res.strictCapReason ? `<div class="alert alert-red"><strong>Strict OET Cap Applied:</strong> ${esc(res.strictCapReason)}</div>` : ""}
         ${res.missingSafetyFacts?.length ? `<div class="alert alert-red"><strong>Missing Critical Clinical Safety Fact(s):</strong> ${res.missingSafetyFacts.map((m) => esc(m.label)).join("; ")}</div>` : ""}
 
-        <h3 class="section-title">Official 6-Criteria OET Writing Breakdown (38 Marks)</h3>
-        <div class="grid-2" style="margin-bottom:14px;">
+        <h3 class="section-title" style="margin-bottom:10px;">Official 6-Criteria OET Writing Breakdown (38 Marks)</h3>
+        <div class="grid-2" style="margin-bottom:16px;">
           ${res.criteria.map((c) => {
             const pct = Math.min(100, Math.round((c.marks / Math.max(1, c.fullMarks)) * 100));
             return `
@@ -1038,7 +1211,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
                 <strong>${esc(c.label)}</strong>
                 <span class="pill ${c.marks / c.fullMarks >= 0.7 ? "green" : "amber"}">${c.marks}/${c.fullMarks}</span>
               </div>
-              <div class="progress-track" style="height:6px; margin:7px 0;">
+              <div class="progress-track" style="height:6px; margin:8px 0;">
                 <div class="progress-fill ${c.marks / c.fullMarks >= 0.7 ? "pass" : "warn"}" style="width:${pct}%"></div>
               </div>
               <div class="muted small">${esc(c.reason)}</div>
@@ -1056,17 +1229,19 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
           </div>
         ` : ""}
 
-        <h3 class="section-title">Grade C+ &rarr; Grade B Side-by-Side Rewrite Diff</h3>
-        ${res.rewriteDiff.map((d) => `
-          <div class="card-soft" style="margin-bottom:10px;">
-            <strong>${esc(d.section)}</strong>
-            <div class="diff-grid">
-              <div class="diff-before"><strong>Before:</strong><br/>${esc(d.before)}</div>
-              <div class="diff-after"><strong>Grade B Upgrade:</strong><br/>${esc(d.after)}</div>
+        <h3 class="section-title" style="margin-bottom:8px;">Grade C+ &rarr; Grade B Side-by-Side Rewrite Diff</h3>
+        <div>
+          ${res.rewriteDiff.map((d) => `
+            <div class="list-row-col">
+              <strong>${esc(d.section)}</strong>
+              <div class="diff-grid">
+                <div class="diff-before"><strong>Before:</strong><br/>${esc(d.before)}</div>
+                <div class="diff-after"><strong>Grade B Upgrade:</strong><br/>${esc(d.after)}</div>
+              </div>
+              <div class="muted small">Why: ${esc(d.why)}</div>
             </div>
-            <div class="muted small" style="margin-top:6px;">Why: ${esc(d.why)}</div>
-          </div>
-        `).join("")}
+          `).join("")}
+        </div>
       </div>
     `;
     document.getElementById("wr-revise-btn")?.addEventListener("click", () => {
@@ -1112,6 +1287,8 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
     const renderSpeaking = () => {
       const card = cards[rpIdx];
       const phase = getPhaseSpec();
+      const prepPhase = spec.phases.find((p) => p.id === `rp${rpIdx + 1}_prep`);
+      const prepMinutes = Math.max(1, Math.round((prepPhase?.durationSeconds ?? 180) / 60));
       if (phase.id !== activePhaseId) {
         activePhaseId = phase.id;
         phaseRemainingSec = phase.durationSeconds;
@@ -1120,65 +1297,96 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
       const tasks = card.nurseTasks ?? card.candidateTasks ?? [];
 
       runner().innerHTML = `
-        <div class="exam-bar">
-          <div>
-            <strong>${esc(spec.label)} — Roleplay ${rpIdx + 1} of ${cards.length}</strong>
-            <div class="small" style="opacity:0.85;">${esc(phase.label)} · Official 9-Criteria (39 Marks · 50/50 Linguistic + Clinical)</div>
+        <div class="exam-sticky-shell">
+          <div class="exam-bar">
+            <div class="exam-bar-info">
+              <div class="exam-bar-title">${esc(spec.label)} — Roleplay ${rpIdx + 1}/${cards.length}</div>
+              <div class="exam-bar-sub">${esc(phase.label)} · 9-Criteria 50/50 Linguistic + Clinical</div>
+            </div>
+            <div class="exam-bar-actions">
+              <span class="exam-clock" id="sp-clock">${formatClock(phaseRemainingSec)}</span>
+              ${
+                inPrep
+                  ? `<button type="button" class="btn btn-amber btn-sm" id="sp-start-live">Start Consultation &rarr;</button>`
+                  : `<span class="pill blue">Turn ${turns[rpIdx]}/${maxTurns}</span>`
+              }
+              <button type="button" class="btn btn-ghost btn-sm" id="sp-pause-btn">Pause</button>
+            </div>
           </div>
-          <div class="row">
-            <span class="exam-clock" id="sp-clock">${formatClock(phaseRemainingSec)}</span>
-            ${
-              inPrep
-                ? `<button class="btn btn-amber btn-sm" id="sp-start-live">End Prep &rarr; Start Consultation</button>`
-                : `<span class="pill blue">Turn ${turns[rpIdx]}/${maxTurns}</span>`
-            }
-            <button class="btn btn-ghost btn-sm" id="sp-pause-btn">Save &amp; Pause</button>
+
+          <div class="mobile-pane-tabs">
+            <div class="segmented-control full" role="tablist" aria-label="Speaking exam panes">
+              <button type="button" class="seg-btn ${inPrep ? "active" : ""}" id="sp-tab-a" role="tab" aria-selected="${inPrep}">Roleplay &amp; Notes</button>
+              <button type="button" class="seg-btn ${!inPrep ? "active" : ""}" id="sp-tab-b" role="tab" aria-selected="${!inPrep}">Consultation</button>
+            </div>
           </div>
         </div>
 
-        <div class="exam-split">
-          <div class="card">
-            <div class="row-between" style="margin-bottom:6px;">
+        <div class="exam-split ${inPrep ? "pane-a-active" : "pane-b-active"}" id="sp-split">
+          <div class="card exam-pane-scroll exam-pane-a">
+            <div class="row-between" style="margin-bottom:8px;">
               <h3 class="section-title" style="margin:0;">Candidate Roleplay Card</h3>
               <span class="pill">${esc(card.setting)}</span>
             </div>
-            <div class="small" style="margin-bottom:6px;"><strong>Patient:</strong> ${esc(card.patientName)} (${esc(card.patientAgeSex)})</div>
-            <p class="small" style="margin:0 0 8px;">${esc(card.background)}</p>
-            <strong class="small">Your Tasks:</strong>
-            <ul style="margin:4px 0 10px 18px; padding:0; font-size:13px;">
-              ${tasks.map((t) => `<li style="margin-bottom:3px;">${esc(t)}</li>`).join("")}
+            <div class="small" style="margin-bottom:8px;"><strong>Patient:</strong> ${esc(card.patientName)} (${esc(card.patientAgeSex)})</div>
+            <p class="small" style="margin:0 0 10px; line-height:1.55;">${esc(card.background)}</p>
+            <strong class="small">Your Clinical Tasks:</strong>
+            <ul style="margin:5px 0 12px 18px; padding:0; font-size:13.5px;">
+              ${tasks.map((t) => `<li style="margin-bottom:4px;">${esc(t)}</li>`).join("")}
             </ul>
-            <div class="field">
-              <label for="sp-scratchpad">3-Minute Prep Scratchpad (kept visible during consultation)</label>
-              <textarea id="sp-scratchpad" rows="4" placeholder="Jot empathy opener, key signposts, safety red flags...">${esc(scratchpads[rpIdx])}</textarea>
+            <div class="field" style="margin-bottom:0;">
+              <label for="sp-scratchpad">${prepMinutes}-Minute Prep Scratchpad (stays visible during consultation)</label>
+              <textarea id="sp-scratchpad" rows="4" placeholder="Jot empathy opener, key signposts, safety red flags…">${esc(scratchpads[rpIdx])}</textarea>
             </div>
           </div>
 
-          <div class="card">
+          <div class="card exam-pane-scroll exam-pane-b" style="display:flex; flex-direction:column;">
             ${
               inPrep
                 ? `
                   <div class="alert alert-amber">
-                    <strong>Prep Time Active:</strong> Review the candidate tasks and write your quick opening cue in the scratchpad. Click <strong>End Prep &rarr; Start Consultation</strong> whenever you're ready to speak to the patient.
+                    <strong>Prep Time Active (${prepMinutes} min):</strong> Review the candidate tasks and write your quick opening cue in the scratchpad. Tap <strong>Start Consultation &rarr;</strong> whenever you&rsquo;re ready to speak to the patient.
                   </div>
-                  <div class="muted small">Accent calibration: natural South Asian / Nepali English accents are fully accepted; clarity, empathy, structure, information gathering, and information giving are weighted 50/50.</div>
+                  <div class="muted small">Accent calibration: natural South Asian &amp; Nepali English accents are fully accepted; clarity, empathy, structure, information gathering, and information giving are weighted 50/50.</div>
                 `
                 : `
-                  <div class="row-between" style="margin-bottom:8px;">
+                  <div class="row-between" style="margin-bottom:10px;">
                     <h3 class="section-title" style="margin:0;">Live Patient Consultation</h3>
-                    <button class="btn btn-outline btn-sm" id="sp-replay-patient">Hear Patient</button>
+                    <button type="button" class="btn btn-outline btn-sm" id="sp-replay-patient">
+                      ${SVG_ICONS.volume}
+                      <span>Hear Patient</span>
+                      <span class="eq-bars" id="sp-patient-eq"><span></span><span></span><span></span></span>
+                    </button>
                   </div>
-                  <div id="sp-timeout-banner">${consultTimeExpired ? `<div class="alert alert-amber small"><strong>5-Minute Consultation Clock Reached 00:00:</strong> Wrap up with your concise closing summary and follow-up plan now.</div>` : ""}</div>
-                  <div class="chat-box" id="sp-chat">
-                    ${histories[rpIdx].map((m) => `<div class="msg ${m.speaker}"><strong>${m.speaker === "patient" ? esc(card.patientName) : "You"}:</strong> ${esc(m.text)}</div>`).join("")}
+                  <div id="sp-timeout-banner">${consultTimeExpired ? `<div class="alert alert-amber small"><strong>Consultation Clock Reached 00:00:</strong> Wrap up with your concise closing summary and follow-up plan now.</div>` : ""}</div>
+                  <div class="chat-box" id="sp-chat" style="flex:1 1 auto;">
+                    ${histories[rpIdx].map((m) => `
+                      <div class="msg ${m.speaker}">
+                        <div class="msg-who">${m.speaker === "patient" ? esc(card.patientName) : "You"}</div>
+                        <div>${esc(m.text)}</div>
+                      </div>
+                    `).join("")}
                   </div>
-                  <div class="field">
-                    <textarea id="sp-reply-input" rows="3" placeholder="Speak with Push-to-Talk or type your empathetic clinical response..."></textarea>
-                  </div>
-                  <div class="row">
-                    <button class="btn btn-primary" id="sp-send-btn">Send Turn (${turns[rpIdx] + 1}/${maxTurns})</button>
-                    <button class="btn btn-outline btn-sm" id="sp-mic-btn">Push-to-Talk Mic</button>
-                    <span class="muted small" id="sp-mic-status"></span>
+                  <div class="voice-composer">
+                    <div class="voice-controls-bar" style="margin-top:0; justify-content:space-between;">
+                      <div class="mic-orb-wrap">
+                        <button type="button" class="mic-orb mic-orb-sm" id="sp-mic-btn" aria-label="Tap to speak to patient" aria-pressed="false">${SVG_ICONS.mic}</button>
+                        <div class="mic-meta">
+                          <span class="mic-label" id="sp-mic-label">Tap to Speak</span>
+                          <span class="mic-sub" id="sp-mic-status">Private voice · transcribed in memory</span>
+                        </div>
+                      </div>
+                      <div class="voice-live-strip" id="sp-live-strip">
+                        ${renderVuBarsHtml()}
+                        <span class="rec-timer" id="sp-rec-timer">00:00</span>
+                        <button type="button" class="btn btn-outline btn-sm" id="sp-rec-cancel" style="min-height:30px;padding:0 10px;">Cancel</button>
+                      </div>
+                    </div>
+                    <textarea id="sp-reply-input" rows="2" style="min-height:66px;" placeholder="Or type your empathetic response (Ctrl/Cmd+Enter to send)…"></textarea>
+                    <div class="row-between">
+                      <span class="meta-eyebrow">Turn ${turns[rpIdx] + 1} of ${maxTurns}</span>
+                      <button type="button" class="btn btn-primary btn-sm" id="sp-send-btn">${SVG_ICONS.send}<span>Send Turn (${turns[rpIdx] + 1}/${maxTurns})</span></button>
+                    </div>
                   </div>
                 `
             }
@@ -1186,8 +1394,19 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
         </div>
       `;
 
+      wireMobilePaneSwitcher(
+        document.getElementById("sp-split"),
+        document.getElementById("sp-tab-a"),
+        document.getElementById("sp-tab-b"),
+        inPrep ? "a" : "b"
+      );
+
       const chatEl = document.getElementById("sp-chat");
       if (chatEl) chatEl.scrollTop = chatEl.scrollHeight;
+
+      const setPatientEq = (playing) => {
+        document.getElementById("sp-patient-eq")?.classList.toggle("playing", playing);
+      };
 
       document.getElementById("sp-scratchpad")?.addEventListener("input", (e) => {
         scratchpads[rpIdx] = e.target.value;
@@ -1203,6 +1422,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
           });
         } catch { /* ignore */ }
         exitRunner();
+        window.showOetToast?.("Speaking session saved — resume anytime from Study Hub.");
         if (onDataChanged) await onDataChanged();
       };
       activePauseFn = saveAndPause;
@@ -1217,7 +1437,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
           });
           inPrep = false;
           renderSpeaking();
-          playPatientVoice(rpIdx === 0 ? lastPatientAudio : null, card.patientOpening);
+          playPatientVoice(rpIdx === 0 ? lastPatientAudio : null, card.patientOpening, setPatientEq);
         } catch (err) {
           renderRunnerError("Could Not Start Consultation", err.message || "Network error.", enterLive);
         }
@@ -1226,12 +1446,35 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
       document.getElementById("sp-start-live")?.addEventListener("click", enterLive);
       document.getElementById("sp-replay-patient")?.addEventListener("click", () => {
         const lastP = [...histories[rpIdx]].reverse().find((h) => h.speaker === "patient");
-        if (lastP) playPatientVoice(lastPatientAudio, lastP.text);
+        if (lastP) playPatientVoice(lastPatientAudio, lastP.text, setPatientEq);
       });
 
-      const sendTurn = async (extraBody) => {
+      const sendTurn = async (extraBody, optimisticText) => {
         const sendBtn = document.getElementById("sp-send-btn");
-        if (sendBtn) sendBtn.disabled = true;
+        const inputEl = document.getElementById("sp-reply-input");
+        const chat = document.getElementById("sp-chat");
+        if (sendBtn) {
+          sendBtn.disabled = true;
+          sendBtn.innerHTML = `<span class="spinner"></span><span>Listening…</span>`;
+        }
+        if (inputEl) inputEl.disabled = true;
+
+        // Optimistic nurse bubble + animated patient thinking dots (kills 2-6s dead freeze!)
+        let optBubble = null;
+        let typingBubble = null;
+        if (chat) {
+          optBubble = document.createElement("div");
+          optBubble.className = "msg nurse";
+          optBubble.innerHTML = `<div class="msg-who">You</div><div>${esc(optimisticText || "Transcribing your voice response…")}</div>`;
+          chat.appendChild(optBubble);
+
+          typingBubble = document.createElement("div");
+          typingBubble.className = "msg patient is-typing";
+          typingBubble.innerHTML = `<span class="typing-dots"><span></span><span></span><span></span></span><span class="small">${esc(card.patientName)} is responding…</span>`;
+          chat.appendChild(typingBubble);
+          chat.scrollTop = chat.scrollHeight;
+        }
+
         try {
           const res = await api(`/api/v1/exams/${session.id}/speaking-turn`, {
             method: "POST",
@@ -1257,64 +1500,61 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
             return;
           }
           renderSpeaking();
-          playPatientVoice(res.patientAudio, res.patientReply);
+          playPatientVoice(res.patientAudio, res.patientReply, (playing) => {
+            document.getElementById("sp-patient-eq")?.classList.toggle("playing", playing);
+          });
         } catch (err) {
-          if (sendBtn) sendBtn.disabled = false;
+          optBubble?.remove();
+          typingBubble?.remove();
+          if (inputEl) inputEl.disabled = false;
+          if (sendBtn) {
+            sendBtn.disabled = false;
+            sendBtn.innerHTML = `${SVG_ICONS.send}<span>Send Turn (${turns[rpIdx] + 1}/${maxTurns})</span>`;
+          }
           const st = document.getElementById("sp-mic-status");
           if (st) st.textContent = err.message;
+          window.showOetToast?.(err.message || "Could not send turn.", "error");
         }
       };
 
-      document.getElementById("sp-send-btn")?.addEventListener("click", () => {
-        const msg = document.getElementById("sp-reply-input")?.value.trim();
+      const sendTyped = () => {
+        const inp = document.getElementById("sp-reply-input");
+        const msg = inp?.value.trim();
         if (!msg) return;
-        sendTurn({ message: msg });
+        inp.value = "";
+        sendTurn({ message: msg }, msg);
+      };
+      document.getElementById("sp-send-btn")?.addEventListener("click", sendTyped);
+      document.getElementById("sp-reply-input")?.addEventListener("keydown", (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+          e.preventDefault();
+          sendTyped();
+        }
       });
 
-      const micBtn = document.getElementById("sp-mic-btn");
-      micBtn?.addEventListener("click", async () => {
-        const st = document.getElementById("sp-mic-status");
-        if (mediaRecorder && mediaRecorder.state === "recording") {
-          recordingCanceled = false;
-          mediaRecorder.stop();
-          micBtn.classList.remove("is-recording");
-          micBtn.textContent = "Push-to-Talk Mic";
-          return;
-        }
-        try {
-          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          activeStream = stream;
-          recordedChunks = [];
-          recordingCanceled = false;
-          const recorder = new MediaRecorder(stream);
-          mediaRecorder = recorder;
-          recorder.ondataavailable = (ev) => {
-            if (ev.data.size) recordedChunks.push(ev.data);
-          };
-          recorder.onstop = () => {
-            stream.getTracks().forEach((t) => t.stop());
-            if (activeStream === stream) activeStream = null;
-            if (mediaRecorder === recorder) mediaRecorder = null;
-            micBtn.classList.remove("is-recording");
-            if (recordingCanceled) return;
-            const blob = new Blob(recordedChunks, { type: recorder.mimeType || "audio/webm" });
-            const reader = new FileReader();
-            reader.onloadend = () => {
-              if (recordingCanceled) return;
-              const b64 = String(reader.result || "").split(",")[1] || "";
-              if (st) st.textContent = "Transcribing in memory (zero disk storage)...";
-              sendTurn({ audioBase64: b64, mime: blob.type || "audio/webm" });
-            };
-            reader.readAsDataURL(blob);
-          };
-          recorder.start();
-          micBtn.classList.add("is-recording");
-          micBtn.textContent = "Stop & Send Voice";
-          if (st) st.textContent = "Recording... speak naturally now.";
-        } catch {
-          if (st) st.textContent = "Mic unavailable — type your consultation response above.";
-        }
-      });
+      if (!inPrep) {
+        activeVoiceCapture = createVoiceCapture({
+          buttonEl: document.getElementById("sp-mic-btn"),
+          labelEl: document.getElementById("sp-mic-label"),
+          subEl: document.getElementById("sp-mic-status"),
+          liveStripEl: document.getElementById("sp-live-strip"),
+          vuBarsEl: document.querySelector("#sp-live-strip .vu-bars"),
+          timerEl: document.getElementById("sp-rec-timer"),
+          cancelBtnEl: document.getElementById("sp-rec-cancel"),
+          idleLabel: "Tap to Speak",
+          recordingLabel: "Stop & Send",
+          idleSub: "Private voice · transcribed in memory",
+          onStart: () => {
+            if (activeAudioEl) {
+              try { activeAudioEl.pause(); } catch { /* ignore */ }
+              setPatientEq(false);
+            }
+          },
+          onAudioReady: ({ audioBase64, mime }) => {
+            sendTurn({ audioBase64, mime }, "Transcribing your voice response…");
+          }
+        });
+      }
 
       if (phaseRemainingSec > 0) {
         startPhaseCountdown(
@@ -1334,7 +1574,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
               consultTimeExpired = true;
               const tb = document.getElementById("sp-timeout-banner");
               if (tb) {
-                tb.innerHTML = `<div class="alert alert-amber small"><strong>5-Minute Consultation Clock Reached 00:00:</strong> Wrap up with your concise closing summary and follow-up plan now.</div>`;
+                tb.innerHTML = `<div class="alert alert-amber small"><strong>Consultation Clock Reached 00:00:</strong> Wrap up with your concise closing summary and follow-up plan now.</div>`;
               }
             }
           }
@@ -1346,20 +1586,21 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
   }
 
   function renderSpeakingReport(report, label) {
+    setFocusMode(false);
     const passed = report.bandMeta?.passed;
     const isCombined = Array.isArray(report.roleplayReports);
 
     runner().innerHTML = `
       <div class="card">
-        <div class="row-between" style="margin-bottom:12px;">
+        <div class="row-between" style="margin-bottom:14px;">
           <div>
             <span class="pill ${passed ? "green" : "amber"}">${esc(label)} · Band ${esc(report.band)}</span>
-            <h2 class="score-hero-num" style="margin:6px 0 2px; font-size:26px;">${report.scaledScore} / 500 &nbsp;<span class="muted small" style="font-weight:600;">(${report.rawTotal}/${report.fullMarks} raw)</span></h2>
+            <h2 class="score-hero-num" style="margin:6px 0 2px; font-size:28px;">${report.scaledScore} / 500 <span class="muted small" style="font-weight:600;">(${report.rawTotal}/${report.fullMarks} raw)</span></h2>
             <div class="muted">${passed ? "Grade B Ready!" : `${report.pointsToGradeB} points needed for Grade B (350).`}</div>
           </div>
           <div class="row">
-            <button class="btn btn-outline btn-sm" id="sp-open-clinic">Mistake Clinic</button>
-            <button class="btn btn-primary btn-sm" id="sp-back-btn">Back to Exam Center</button>
+            <button type="button" class="btn btn-outline btn-sm" id="sp-open-clinic">Mistake Clinic</button>
+            <button type="button" class="btn btn-primary btn-sm" id="sp-back-btn">Back to Exam Center</button>
           </div>
         </div>
 
@@ -1369,31 +1610,31 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
         ${
           isCombined
             ? report.roleplayReports.map((rp, i) => `
-                <div class="card-soft" style="margin-bottom:12px;">
-                  <div class="row-between" style="margin-bottom:6px;">
-                    <strong>Roleplay ${i + 1}: ${esc(rp.cardId)}</strong>
+                <div class="list-row-col" style="padding:16px 0;">
+                  <div class="row-between">
+                    <strong style="font-family:var(--font-display); font-size:15.5px;">Roleplay ${i + 1}: ${esc(rp.cardId)}</strong>
                     <span class="pill ${rp.scaledScore >= 350 ? "green" : "amber"}">${rp.scaledScore}/500 (${rp.rawTotal}/${rp.fullMarks})</span>
                   </div>
-                  ${rp.strictCapReason ? `<div class="alert alert-red small" style="margin-bottom:8px;"><strong>Roleplay ${i + 1} Cap:</strong> ${esc(rp.strictCapReason)}</div>` : ""}
-                  <div class="small tabular" style="margin-bottom:8px;">Linguistic: ${rp.linguisticScore.marks}/${rp.linguisticScore.fullMarks} (${rp.linguisticScore.pct}%) · Clinical Communication: ${rp.clinicalScore.marks}/${rp.clinicalScore.fullMarks} (${rp.clinicalScore.pct}%)</div>
-                  <div class="grid-2">
+                  ${rp.strictCapReason ? `<div class="alert alert-red small"><strong>Roleplay ${i + 1} Cap:</strong> ${esc(rp.strictCapReason)}</div>` : ""}
+                  <div class="small tabular muted">Linguistic: ${rp.linguisticScore.marks}/${rp.linguisticScore.fullMarks} (${rp.linguisticScore.pct}%) · Clinical Communication: ${rp.clinicalScore.marks}/${rp.clinicalScore.fullMarks} (${rp.clinicalScore.pct}%)</div>
+                  <div class="grid-2" style="margin-top:6px;">
                     ${rp.criteria.map((c) => `
-                      <div class="small" style="padding:9px 11px; background:#fff; border:1px solid var(--line); border-radius:10px;">
+                      <div class="card-soft">
                         <div class="row-between"><strong>${esc(c.label)}</strong><span class="pill ${c.marks / c.fullMarks >= 0.67 ? "green" : "amber"}">${c.marks}/${c.fullMarks}</span></div>
-                        <div class="muted" style="margin-top:4px;">${esc(c.reason)}</div>
+                        <div class="muted small" style="margin-top:4px;">${esc(c.reason)}</div>
                       </div>
                     `).join("")}
                   </div>
                   ${(rp.phrasingUpgrades ?? []).length ? `
                     <div style="margin-top:10px;">
-                      <strong class="small">Roleplay ${i + 1} Clinical Phrasing Upgrades:</strong>
+                      <strong class="small">Roleplay ${i + 1} Clinical Phrasing Upgrades</strong>
                       ${rp.phrasingUpgrades.map((u) => `
-                        <div class="card-soft" style="margin-top:6px; background:#fff;">
+                        <div class="list-row-col">
                           <div class="diff-grid">
-                            <div class="diff-before"><strong>What you said:</strong><br/>"${esc(u.original)}"</div>
-                            <div class="diff-after"><strong>Grade B Clinical Upgrade:</strong><br/>"${esc(u.upgraded)}"</div>
+                            <div class="diff-before"><strong>What you said:</strong><br/>&ldquo;${esc(u.original)}&rdquo;</div>
+                            <div class="diff-after"><strong>Grade B Clinical Upgrade:</strong><br/>&ldquo;${esc(u.upgraded)}&rdquo;</div>
                           </div>
-                          <div class="muted small" style="margin-top:4px;">Why: ${esc(u.why)}</div>
+                          <div class="muted small">Why: ${esc(u.why)}</div>
                         </div>
                       `).join("")}
                     </div>
@@ -1401,18 +1642,18 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
                 </div>
               `).join("")
             : `
-              <div class="grid-2" style="margin-bottom:14px;">
+              <div class="grid-2" style="margin-bottom:16px;">
                 <div class="subtest-card">
-                  <div class="muted small">Linguistic (4 Criteria · 50% Weight)</div>
+                  <div class="meta-eyebrow">Linguistic (4 Criteria · 50%)</div>
                   <div class="subtest-score">${report.linguisticScore.marks}/${report.linguisticScore.fullMarks} <span class="muted small" style="font-weight:600;">(${report.linguisticScore.pct}%)</span></div>
                 </div>
                 <div class="subtest-card">
-                  <div class="muted small">Clinical Communication (5 Criteria · 50% Weight)</div>
+                  <div class="meta-eyebrow">Clinical Communication (5 Criteria · 50%)</div>
                   <div class="subtest-score">${report.clinicalScore.marks}/${report.clinicalScore.fullMarks} <span class="muted small" style="font-weight:600;">(${report.clinicalScore.pct}%)</span></div>
                 </div>
               </div>
-              <h3 class="section-title">All 9 Official OET Speaking Criteria (39 Marks)</h3>
-              <div class="grid-2" style="margin-bottom:14px;">
+              <h3 class="section-title" style="margin-bottom:10px;">All 9 Official OET Speaking Criteria (39 Marks)</h3>
+              <div class="grid-2" style="margin-bottom:16px;">
                 ${report.criteria.map((c) => {
                   const pct = Math.min(100, Math.round((c.marks / Math.max(1, c.fullMarks)) * 100));
                   return `
@@ -1421,7 +1662,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
                       <strong>${esc(c.label)}</strong>
                       <span class="pill ${c.marks / c.fullMarks >= 0.67 ? "green" : "amber"}">${c.marks}/${c.fullMarks}</span>
                     </div>
-                    <div class="progress-track" style="height:6px; margin:7px 0;">
+                    <div class="progress-track" style="height:6px; margin:8px 0;">
                       <div class="progress-fill ${c.marks / c.fullMarks >= 0.67 ? "pass" : "warn"}" style="width:${pct}%"></div>
                     </div>
                     <div class="muted small">${esc(c.reason)}</div>
@@ -1430,16 +1671,18 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
                 }).join("")}
               </div>
               ${(report.phrasingUpgrades ?? []).length ? `
-                <h3 class="section-title">3 Clinical Phrasing Upgrades</h3>
-                ${report.phrasingUpgrades.map((u) => `
-                  <div class="card-soft" style="margin-bottom:8px;">
-                    <div class="diff-grid">
-                      <div class="diff-before"><strong>What you said:</strong><br/>"${esc(u.original)}"</div>
-                      <div class="diff-after"><strong>Grade B Clinical Upgrade:</strong><br/>"${esc(u.upgraded)}"</div>
+                <h3 class="section-title" style="margin-bottom:8px;">3 Clinical Phrasing Upgrades</h3>
+                <div>
+                  ${report.phrasingUpgrades.map((u) => `
+                    <div class="list-row-col">
+                      <div class="diff-grid">
+                        <div class="diff-before"><strong>What you said:</strong><br/>&ldquo;${esc(u.original)}&rdquo;</div>
+                        <div class="diff-after"><strong>Grade B Clinical Upgrade:</strong><br/>&ldquo;${esc(u.upgraded)}&rdquo;</div>
+                      </div>
+                      <div class="muted small">Why: ${esc(u.why)}</div>
                     </div>
-                    <div class="muted small" style="margin-top:4px;">Why: ${esc(u.why)}</div>
-                  </div>
-                `).join("")}
+                  `).join("")}
+                </div>
               ` : ""}
             `
         }

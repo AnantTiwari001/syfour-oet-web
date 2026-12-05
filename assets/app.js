@@ -1,5 +1,5 @@
 /**
- * Syfour Prep — OET AI Frontend Application Shell
+ * Syfour Prep — OET AI Frontend Application Shell (Clinical Studio 2.0)
  * Coordinates 3 clean student spaces: Study Hub, Learn Studio, and Exam Center.
  */
 import { createExamCenter } from "./exams.js";
@@ -9,6 +9,18 @@ const GUEST_KEY = "syfour_oet_guest_id";
 const REG_KEY = "syfour_oet_regulator";
 const TOKEN_KEY = "syfour_oet_session_token";
 const API_BASE = ((window.SYFOUR_OET_CONFIG && window.SYFOUR_OET_CONFIG.apiBase) || "").replace(/\/+$/, "");
+
+/** Lightweight toast notifications (replaces blocking native alert()). */
+export function showToast(message, type = "info") {
+  const region = document.getElementById("toast-region");
+  if (!region) return;
+  const el = document.createElement("div");
+  el.className = `toast ${type === "error" ? "toast-error" : ""}`;
+  el.textContent = message;
+  region.appendChild(el);
+  setTimeout(() => el.remove(), 3400);
+}
+window.showOetToast = showToast;
 
 function getGuestId() {
   let id = localStorage.getItem(GUEST_KEY);
@@ -46,6 +58,24 @@ async function api(url, opts = {}) {
     throw new Error(data.message || data.error || `Request failed (${res.status})`);
   }
   return data;
+}
+
+function humanizePhase(phase) {
+  const map = {
+    part_a: "Part A",
+    part_bc: "Parts B & C",
+    part_a1: "Part A · Extract 1",
+    part_a2: "Part A · Extract 2",
+    part_b: "Part B",
+    part_c: "Part C",
+    reading_lock: "Reading Time",
+    writing_active: "Writing Letter",
+    rp1_prep: "Roleplay 1 · Prep",
+    rp1_live: "Roleplay 1 · Live",
+    rp2_prep: "Roleplay 2 · Prep",
+    rp2_live: "Roleplay 2 · Live"
+  };
+  return map[phase] ?? String(phase ?? "").replace(/_/g, " ");
 }
 
 let dashboardData = null;
@@ -89,6 +119,12 @@ function subtestForNode(node) {
   return "reading";
 }
 
+function initialsOf(name) {
+  const parts = String(name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "RN";
+  return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? parts[0]?.[1] ?? "")).toUpperCase();
+}
+
 async function refreshDashboard() {
   const regSelect = document.getElementById("hub-regulator-select");
   const savedReg = localStorage.getItem(REG_KEY) || "au_ahpra";
@@ -101,6 +137,7 @@ function renderStudyHub() {
   if (!dashboardData) return;
   const { authenticated, student, studyPlan, recentAttempts, openMistakesCount, recentMistakes, recentDrills, inProgressExams } = dashboardData;
 
+  // Resume In-Progress Exams (flattened hairline rows + humanized phase names)
   const resumeCard = document.getElementById("hub-resume-card");
   const resumeList = document.getElementById("hub-resume-list");
   const resumeCount = document.getElementById("hub-resume-count");
@@ -111,12 +148,12 @@ function renderStudyHub() {
     resumeList.innerHTML = saved
       .slice(0, 3)
       .map((ex) => `
-        <div class="card-soft row-between" style="margin-bottom:6px;">
+        <div class="list-row">
           <div>
-            <span class="pill ${ex.mode === "full" ? "red" : ""}">${esc(ex.mode.toUpperCase())} ${esc(ex.subtest.toUpperCase())}</span>
-            <strong class="small" style="margin-left:6px;">Phase: ${esc(ex.currentPhase.replace(/_/g, " "))}</strong>
+            <span class="pill ${ex.mode === "full" ? "slate" : ""}">${esc(ex.mode === "full" ? "Full Mock" : "Quick Sprint")} · ${esc(ex.subtest.toUpperCase())}</span>
+            <strong class="small" style="margin-left:8px;">${esc(humanizePhase(ex.currentPhase))}</strong>
           </div>
-          <button class="btn btn-primary btn-sm" data-resume-exam="${esc(ex.id)}">Resume Exam &rarr;</button>
+          <button class="btn btn-primary btn-sm" data-resume-exam="${esc(ex.id)}">Resume &rarr;</button>
         </div>
       `)
       .join("");
@@ -129,17 +166,18 @@ function renderStudyHub() {
   }
 
   const authBtn = document.getElementById("btn-auth-open");
-  const regPill = document.getElementById("header-regulator-pill");
+  const regText = document.getElementById("header-regulator-text");
   const regSelect = document.getElementById("hub-regulator-select");
   const greeting = document.getElementById("hub-greeting");
 
   if (authenticated && student) {
-    authBtn.textContent = `${student.name.split(" ")[0]} · Profile`;
-    greeting.textContent = `Welcome back, ${student.name.split(" ")[0]}!`;
+    const first = student.name.split(" ")[0];
+    authBtn.innerHTML = `<span class="avatar-dot">${esc(initialsOf(student.name))}</span><span>${esc(first)}</span>`;
+    greeting.textContent = `Welcome back, ${first}`;
     if (regSelect) regSelect.value = student.targetRegulator;
   } else {
-    authBtn.textContent = "Sign In / Setup";
-    greeting.textContent = "Welcome to Syfour Prep — OET AI";
+    authBtn.textContent = "Sign In";
+    greeting.textContent = "Welcome to Syfour Prep";
     if (regSelect) regSelect.value = studyPlan.regulator.id;
   }
 
@@ -149,16 +187,32 @@ function renderStudyHub() {
   const reviewsCount = studyPlan.dayPlan?.reviews?.length ?? 0;
   const freshCount = studyPlan.dayPlan?.fresh?.length ?? 0;
 
-  regPill.textContent = studyPlan.regulator.label.split("(")[0].trim();
+  // Update Hero SVG Circular Readiness Ring
+  const circumference = 2 * Math.PI * 26;
+  const ringArc = document.getElementById("hub-ring-arc");
+  const ringPct = document.getElementById("hub-ring-pct");
+  const heroMeta = document.getElementById("hub-hero-meta");
+  if (ringArc) ringArc.style.strokeDashoffset = String(circumference * (1 - readyPct / 100));
+  if (ringPct) ringPct.textContent = `${readyPct}%`;
+  if (heroMeta) {
+    heroMeta.textContent =
+      daysUntil !== null && daysUntil !== undefined
+        ? `${dailyMinutes} min/day · ${daysUntil} days to exam`
+        : `${dailyMinutes} min/day goal`;
+  }
+
+  if (regText) regText.textContent = studyPlan.regulator.label.split("(")[0].trim();
   document.getElementById("hub-regulator-note").textContent = studyPlan.regulator.note;
   document.getElementById("hub-readiness-pct").textContent = `${readyPct}% Ready (${studyPlan.readySubtests}/4)`;
-  document.getElementById("hub-daily-budget").textContent = `${dailyMinutes} min/day${daysUntil !== null && daysUntil !== undefined ? ` · ${daysUntil}d to exam` : ""}`;
-  document.getElementById("hub-plan-summary").textContent =
-    reviewsCount > 0 || freshCount > 0
-      ? `Today's ${dailyMinutes}-min plan: ${reviewsCount} spaced review(s) + ${freshCount} fresh skill(s) prioritized for ${studyPlan.regulator.label}.`
-      : `Pick any skill below to begin your personalized ${studyPlan.regulator.label} study queue.`;
+  document.getElementById("hub-daily-budget").textContent = `${dailyMinutes} min/day${daysUntil !== null && daysUntil !== undefined ? ` · ${daysUntil}d left` : ""}`;
 
-  // 4-Subtest Regulator Scorecards
+  const totalTasks = reviewsCount + freshCount;
+  document.getElementById("hub-plan-summary").textContent =
+    totalTasks > 0
+      ? `Your ${dailyMinutes}-minute focus for ${studyPlan.regulator.label.split("(")[0].trim()}: ${reviewsCount > 0 ? `${reviewsCount} spaced review${reviewsCount > 1 ? "s" : ""} and ` : ""}${freshCount} core skill${freshCount !== 1 ? "s" : ""}.`
+      : `Pick a clinical skill below to start building toward ${studyPlan.regulator.label.split("(")[0].trim()}.`;
+
+  // 4-Subtest Regulator Scorecards (direct on canvas, clear 0..Target..500 axis)
   const subtestOrder = ["listening", "reading", "writing", "speaking"];
   const cardsEl = document.getElementById("hub-scorecards");
   cardsEl.innerHTML = subtestOrder
@@ -168,19 +222,28 @@ function renderStudyHub() {
       const score = s.latestScore;
       const pct = score !== null ? Math.min(100, Math.round((score / 500) * 100)) : 0;
       const targetPct = Math.min(100, Math.max(0, Math.round((s.targetScore / 500) * 100)));
-      const statusText = score === null ? "Not tested yet" : s.passed ? "Target Met!" : `${s.gapToTarget} pts to ${s.targetScore}`;
+      const statusText = score === null ? "No mock yet" : s.passed ? "Target met" : `${s.gapToTarget} pts to target`;
       return `
         <div class="subtest-card">
           <div class="row-between">
-            <strong style="text-transform:capitalize;">${esc(s.subtest)}</strong>
-            <span class="pill ${s.passed ? "green" : score !== null ? "amber" : "neutral"}">Target ${s.targetScore}</span>
+            <strong style="text-transform:capitalize; font-family:var(--font-display); font-size:15px;">${esc(s.subtest)}</strong>
+            <span class="pill ${s.passed ? "green" : score !== null ? "amber" : "neutral"}">Pass ${s.targetScore}</span>
           </div>
-          <div class="subtest-score">${score !== null ? score : "—"}<span class="muted small" style="font-weight:600;"> / 500</span></div>
-          <div class="progress-track" title="Scale 0–500 · Target ${s.targetScore}">
-            <div class="progress-fill ${s.passed ? "pass" : score !== null ? "warn" : ""}" style="width:${pct}%"></div>
-            <div class="target-marker" style="left:${targetPct}%" title="Regulator pass mark: ${s.targetScore}/500"></div>
+          <div class="subtest-score">
+            ${score !== null ? `${score}<span class="muted small" style="font-weight:600;"> / 500</span>` : `<span class="untested-label">Untested</span>`}
           </div>
-          <div class="row-between">
+          <div>
+            <div class="progress-track" title="Scale 0–500 · Pass mark ${s.targetScore}">
+              <div class="progress-fill ${s.passed ? "pass" : score !== null ? "warn" : ""}" style="width:${pct}%"></div>
+              <div class="target-marker" style="left:${targetPct}%" title="Regulator pass mark: ${s.targetScore}/500"></div>
+            </div>
+            <div class="scale-axis">
+              <span>0</span>
+              <span>Target ${s.targetScore}</span>
+              <span>500</span>
+            </div>
+          </div>
+          <div class="row-between" style="margin-top:2px;">
             <span class="muted small tabular">${esc(statusText)}</span>
             <button class="btn btn-outline btn-sm" data-quick-subtest="${esc(s.subtest)}">Quick Mock</button>
           </div>
@@ -197,7 +260,7 @@ function renderStudyHub() {
     });
   });
 
-  // Today's Study Queue (from root/ allocateDay + offerSlate)
+  // Today's Study Queue (flattened hairline rows, humanized copy)
   const skillsById = new Map((studyPlan.nextPractice?.skills ?? []).map((sk) => [sk.id, sk]));
   const queueItems = [
     ...(studyPlan.dayPlan?.reviews ?? []).map((node) => ({
@@ -205,43 +268,43 @@ function renderStudyHub() {
       kind: "review",
       minutes: 6,
       title: skillsById.get(node)?.title ?? node.replace(/-/g, " "),
-      reason: "Due for spaced recall so you retain this clinical skill before exam day."
+      reason: "Due for quick recall to lock in accuracy before test day."
     })),
     ...(studyPlan.dayPlan?.fresh ?? []).map((node) => ({
       node,
-      kind: "fresh",
+      kind: "focus",
       minutes: 10,
       title: skillsById.get(node)?.title ?? node.replace(/-/g, " "),
-      reason: "Recommended next pillar on your OET knowledge graph."
+      reason: "High-impact clinical skill for your target regulator score."
     }))
   ];
   if (!queueItems.length && studyPlan.nextPractice?.skills?.length) {
     for (const sk of studyPlan.nextPractice.skills.slice(0, 3)) {
       queueItems.push({
         node: sk.id,
-        kind: "fresh",
+        kind: "focus",
         minutes: 10,
         title: sk.title,
-        reason: sk.status === "not_started" ? "Start with a quick diagnostic or focused Learn Studio trainer." : `Current mastery ${Math.round((sk.mastery ?? 0) * 100)}% — keep pushing toward Grade B.`
+        reason: sk.status === "not_started" ? "Start with a 5-minute Learn Studio drill or quick sprint." : `Mastery ${Math.round((sk.mastery ?? 0) * 100)}% — one focused rep closer to Grade B.`
       });
     }
   }
 
   const queueEl = document.getElementById("hub-queue-list");
   if (!queueItems.length) {
-    queueEl.innerHTML = `<div class="muted small">Complete a quick diagnostic or drill to unlock personalized spaced reviews.</div>`;
+    queueEl.innerHTML = `<div class="muted small">Complete a short Learn Studio drill or Quick Sprint to unlock daily spaced reviews.</div>`;
   } else {
     queueEl.innerHTML = queueItems
       .slice(0, 4)
       .map((item) => `
-        <div class="queue-item">
-          <div class="row-between" style="margin-bottom:5px;">
-            <strong class="small">${esc(item.title)}</strong>
-            <span class="pill ${item.kind === "review" ? "amber" : "blue"}">${esc(item.kind)} · ${item.minutes}m</span>
+        <div class="list-row-col">
+          <div class="row-between">
+            <strong style="font-size:14px;">${esc(item.title)}</strong>
+            <span class="meta-eyebrow tabular">${esc(item.kind)} · ${item.minutes}m</span>
           </div>
-          <div class="muted small" style="margin-bottom:8px;">${esc(item.reason)}</div>
-          <div class="row">
-            <button class="btn btn-primary btn-sm" data-queue-learn="${esc(item.node)}">Practice in Learn Studio</button>
+          <div class="muted small">${esc(item.reason)}</div>
+          <div class="row" style="margin-top:2px;">
+            <button class="btn btn-primary btn-sm" data-queue-learn="${esc(item.node)}">Practice Skill</button>
             <button class="btn btn-outline btn-sm" data-queue-exam="${esc(item.node)}">Quick Test</button>
           </div>
         </div>
@@ -262,48 +325,51 @@ function renderStudyHub() {
     });
   }
 
-  // Mistake Clinic Preview
+  // Mistake Clinic Preview (clean hairline rows, hide redundant CTA when 0 open)
   const badge = document.getElementById("hub-mistakes-badge");
   badge.textContent = `${openMistakesCount} open`;
   badge.className = `pill ${openMistakesCount > 0 ? "amber" : "green"}`;
   const mPrev = document.getElementById("hub-mistakes-preview");
+  const openClinicBtn = document.getElementById("hub-open-clinic");
   if (!recentMistakes.length) {
-    mPrev.innerHTML = `<div class="card-soft small muted">No open mistakes yet. As you take mocks and Learn Studio drills, every error will be captured here for quick spaced repair.</div>`;
+    mPrev.innerHTML = `<div class="muted small" style="padding:8px 0;">Clean slate — no open mistakes yet. Any missed exam answer, safety omission, or jargon slip will appear here automatically.</div>`;
+    if (openClinicBtn) openClinicBtn.textContent = "Browse Learn Studio";
   } else {
+    if (openClinicBtn) openClinicBtn.textContent = `Repair ${openMistakesCount} Open Mistake${openMistakesCount > 1 ? "s" : ""}`;
     mPrev.innerHTML = recentMistakes
       .slice(0, 3)
       .map((m) => `
-        <div class="card-soft" style="margin-bottom:6px; border-left:3px solid var(--amber);">
-          <div class="small"><strong>[${esc(m.subtest.toUpperCase())}]</strong> ${esc(m.prompt)}</div>
+        <div class="list-row-col">
+          <div class="small"><span class="meta-eyebrow" style="color:var(--amber); margin-right:6px;">${esc(m.subtest)}</span><strong>${esc(m.prompt)}</strong></div>
           <div class="muted small">Fix: ${esc(m.correction)}</div>
         </div>
       `)
       .join("");
   }
 
-  // Recent Attempts & Drills
+  // Recent Attempts & Drills (flattened hairline list)
   const attCount = document.getElementById("hub-attempt-count");
-  attCount.textContent = `${recentAttempts.length} exam(s) · ${recentDrills.length} skill drill(s)`;
+  attCount.textContent = `${recentAttempts.length} exam${recentAttempts.length === 1 ? "" : "s"} · ${recentDrills.length} drill${recentDrills.length === 1 ? "" : "s"}`;
   const attEl = document.getElementById("hub-attempts-list");
   if (!recentAttempts.length && !recentDrills.length) {
-    attEl.innerHTML = `<div class="muted small">No graded attempts yet. Start with a 2-minute skill drill in Learn Studio or a Quick Exam Sprint in Exam Center!</div>`;
+    attEl.innerHTML = `<div class="muted small">No graded attempts yet. Start a 2-minute drill in Learn Studio or a Quick Sprint in Exam Center.</div>`;
   } else {
     const rows = [
       ...recentAttempts.slice(0, 6).map((a) => `
-        <div class="card-soft row-between" style="margin-bottom:6px;">
-          <div>
-            <span class="pill ${a.passed ? "green" : "amber"}">${esc(a.subtest.toUpperCase())} · Band ${esc(a.band)}</span>
-            <strong class="small" style="margin-left:6px;">${a.scaledScore}/500</strong>
-            <span class="muted small">(${a.rawTotal}/${a.fullMarks} · ${esc(a.mode)})</span>
+        <div class="list-row">
+          <div class="row" style="gap:8px;">
+            <span class="pill ${a.passed ? "green" : "amber"}">${esc(a.subtest.toUpperCase())} · ${esc(a.band)}</span>
+            <strong class="tabular">${a.scaledScore}/500</strong>
+            <span class="muted small tabular">(${a.rawTotal}/${a.fullMarks} · ${esc(a.mode)})</span>
           </div>
-          <span class="muted small">${new Date(a.createdAt).toLocaleDateString()}</span>
+          <span class="muted small tabular">${new Date(a.createdAt).toLocaleDateString()}</span>
         </div>
       `),
       ...recentDrills.slice(0, 4).map((d) => `
-        <div class="card-soft row-between" style="margin-bottom:6px;">
-          <div>
-            <span class="pill blue">DRILL · ${esc(d.module.replace(/_/g, " "))}</span>
-            <strong class="small" style="margin-left:6px;">${d.scorePct}%</strong>
+        <div class="list-row">
+          <div class="row" style="gap:8px;">
+            <span class="pill blue">${esc(d.module.replace(/_/g, " "))}</span>
+            <strong class="tabular">${d.scorePct}%</strong>
           </div>
           <span class="muted small">${d.passed ? "Passed" : "Reviewing"}</span>
         </div>
@@ -331,6 +397,12 @@ function closeAuthModal() {
   modal.setAttribute("aria-hidden", "true");
 }
 
+function syncMinutePresets(val) {
+  document.querySelectorAll("[data-min-preset]").forEach((btn) => {
+    btn.classList.toggle("active", Number(btn.dataset.minPreset) === Number(val));
+  });
+}
+
 function syncAuthModalUi() {
   const isAuthed = Boolean(dashboardData?.authenticated && dashboardData?.student);
   const s = dashboardData?.student;
@@ -343,8 +415,8 @@ function syncAuthModalUi() {
   document.getElementById("auth-contact").required = !isAuthed;
   document.getElementById("auth-password").required = !isAuthed;
 
-  document.getElementById("tab-register").className = `btn btn-sm ${authMode === "register" ? "btn-primary" : "btn-outline"}`;
-  document.getElementById("tab-login").className = `btn btn-sm ${authMode === "login" ? "btn-primary" : "btn-outline"}`;
+  document.getElementById("tab-register").classList.toggle("active", authMode === "register");
+  document.getElementById("tab-login").classList.toggle("active", authMode === "login");
 
   if (isAuthed && s) {
     document.getElementById("auth-modal-title").textContent = "Edit Student Profile";
@@ -354,12 +426,14 @@ function syncAuthModalUi() {
     document.getElementById("auth-regulator").value = s.targetRegulator;
     document.getElementById("auth-exam-date").value = s.examDate || "";
     document.getElementById("auth-minutes").value = String(s.dailyMinutes);
+    syncMinutePresets(s.dailyMinutes);
   } else if (authMode === "login") {
     document.getElementById("auth-modal-title").textContent = "Sign In to Syfour Prep";
     document.getElementById("auth-submit-btn").textContent = "Sign In";
   } else {
     document.getElementById("auth-modal-title").textContent = "Create Your OET Study Profile";
     document.getElementById("auth-submit-btn").textContent = "Create Student Profile";
+    syncMinutePresets(document.getElementById("auth-minutes").value || 30);
   }
 }
 
@@ -372,13 +446,24 @@ async function boot() {
     });
   });
 
+  // Interactive Header Regulator Pill -> switches to Study Hub & focuses regulator picker
+  document.getElementById("header-regulator-pill")?.addEventListener("click", async () => {
+    await examCenter.pauseAndExit();
+    switchSpace("hub");
+    const sel = document.getElementById("hub-regulator-select");
+    if (sel) {
+      sel.scrollIntoView({ behavior: "smooth", block: "center" });
+      sel.focus();
+    }
+  });
+
   // Hub Quick CTAs
   document.getElementById("hub-cta-learn")?.addEventListener("click", () => switchSpace("learn"));
   document.getElementById("hub-cta-exam")?.addEventListener("click", () => switchSpace("exams"));
   document.getElementById("hub-cta-profile")?.addEventListener("click", openAuthModal);
   document.getElementById("hub-open-clinic")?.addEventListener("click", () => {
     switchSpace("learn");
-    learnStudio.setTrainer("mistakes");
+    learnStudio.setTrainer((dashboardData?.openMistakesCount ?? 0) > 0 ? "mistakes" : "pronunciation");
   });
 
   document.getElementById("hub-regulator-select")?.addEventListener("change", async (e) => {
@@ -388,7 +473,19 @@ async function boot() {
       await api("/api/v1/profile", { method: "PATCH", body: { targetRegulator: val } });
     }
     await refreshDashboard();
+    showToast("Target regulator updated");
   });
+
+  // Daily study goal preset chips
+  document.querySelectorAll("[data-min-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const val = Number(btn.dataset.minPreset);
+      const inp = document.getElementById("auth-minutes");
+      if (inp) inp.value = String(val);
+      syncMinutePresets(val);
+    });
+  });
+  document.getElementById("auth-minutes")?.addEventListener("input", (e) => syncMinutePresets(e.target.value));
 
   // Auth Modal Listeners
   document.getElementById("btn-auth-open")?.addEventListener("click", openAuthModal);
@@ -418,12 +515,17 @@ async function boot() {
     closeAuthModal();
     await refreshDashboard();
     await learnStudio.refresh();
+    showToast("Signed out");
   });
 
   document.getElementById("auth-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const alertEl = document.getElementById("auth-alert");
+    const submitBtn = document.getElementById("auth-submit-btn");
+    const prevLabel = submitBtn.textContent;
     alertEl.innerHTML = "";
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = `<span class="spinner"></span><span>Saving…</span>`;
     try {
       if (authMode === "profile") {
         await api("/api/v1/profile", {
@@ -463,8 +565,12 @@ async function boot() {
       closeAuthModal();
       await refreshDashboard();
       await learnStudio.refresh();
+      showToast(authMode === "login" ? "Signed in" : "Profile saved");
     } catch (err) {
       alertEl.innerHTML = `<div class="alert alert-red">${esc(err.message)}</div>`;
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = prevLabel;
     }
   });
 
@@ -474,4 +580,17 @@ async function boot() {
 
 boot().catch((err) => {
   console.error("Failed to boot Syfour Prep OET AI:", err);
+  const errBox = document.getElementById("hub-boot-error");
+  if (errBox) {
+    errBox.innerHTML = `
+      <div class="alert alert-red row-between">
+        <span>Could not load your study workspace (${esc(err.message || "network error")}).</span>
+        <button class="btn btn-outline btn-sm" id="hub-retry-boot">Retry</button>
+      </div>
+    `;
+    document.getElementById("hub-retry-boot")?.addEventListener("click", () => {
+      errBox.innerHTML = "";
+      boot();
+    });
+  }
 });
