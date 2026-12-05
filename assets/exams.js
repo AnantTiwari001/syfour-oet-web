@@ -14,7 +14,7 @@ import {
   playClinicalAudio,
   speakText,
   SVG_ICONS
-} from "./learn.js";
+} from "./learn.js?v=20261205-studio2b";
 
 function formatClock(sec) {
   const s = Math.max(0, Math.floor(sec));

@@ -405,7 +405,9 @@ body.exam-focus-mode .main-wrap {
 }
 
 body.exam-focus-mode .legal-footer {
-  padding-bottom: 24px;
+  margin-top: 0;
+  padding: 10px 16px 14px;
+  font-size: 11px;
 }
 
 @media (min-width: 920px) {
@@ -1976,7 +1978,7 @@ textarea:focus {
     padding: 0;
   }
   .exam-pane-scroll {
-    height: calc(100dvh - 102px);
+    height: calc(100dvh - 142px);
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: #cbd5d1 transparent;

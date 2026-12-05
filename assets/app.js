@@ -2,8 +2,8 @@
  * Syfour Prep — OET AI Frontend Application Shell (Clinical Studio 2.0)
  * Coordinates 3 clean student spaces: Study Hub, Learn Studio, and Exam Center.
  */
-import { createExamCenter } from "./exams.js";
-import { createLearnStudio, esc } from "./learn.js";
+import { createExamCenter } from "./exams.js?v=20261205-studio2b";
+import { createLearnStudio, esc } from "./learn.js?v=20261205-studio2b";
 
 const GUEST_KEY = "syfour_oet_guest_id";
 const REG_KEY = "syfour_oet_regulator";
@@ -446,15 +446,9 @@ async function boot() {
     });
   });
 
-  // Interactive Header Regulator Pill -> switches to Study Hub & focuses regulator picker
-  document.getElementById("header-regulator-pill")?.addEventListener("click", async () => {
-    await examCenter.pauseAndExit();
-    switchSpace("hub");
-    const sel = document.getElementById("hub-regulator-select");
-    if (sel) {
-      sel.scrollIntoView({ behavior: "smooth", block: "center" });
-      sel.focus();
-    }
+  // Interactive Header Regulator Pill -> opens Profile & Target Regulator modal directly from any tab
+  document.getElementById("header-regulator-pill")?.addEventListener("click", () => {
+    openAuthModal();
   });
 
   // Hub Quick CTAs
