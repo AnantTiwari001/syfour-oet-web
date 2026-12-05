@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d736a" />
+  <meta name="description" content="Syfour Prep — OET AI Healthcare English study studio and strict OET-on-Computer exam simulator for nurses and doctors preparing for AHPRA, UK NMC, NZ, GMC, and US pathways." />
+  <link rel="manifest" href="/assets/manifest.json" />
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" />
+  <title>Syfour Prep — OET AI (Healthcare English Studio &amp; Exam Center)</title>
+  <link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">Syfour Prep — OET AI</div>
+          <div class="brand-sub">Healthcare English for Nurses &amp; Doctors</div>
+        </div>
+      </div>
+
+      <nav class="space-nav" aria-label="Primary Spaces">
+        <button class="space-tab active" data-space="hub" id="nav-hub">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="9" rx="2" />
+            <rect x="14" y="3" width="7" height="5" rx="2" />
+            <rect x="14" y="12" width="7" height="9" rx="2" />
+            <rect x="3" y="16" width="7" height="5" rx="2" />
+          </svg>
+          <span>Study Hub</span>
+        </button>
+        <button class="space-tab" data-space="learn" id="nav-learn">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+          </svg>
+          <span>Learn Studio</span>
+        </button>
+        <button class="space-tab" data-space="exams" id="nav-exams">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="13" r="8" />
+            <path d="M12 9v4l2.5 2.5" />
+            <path d="M9 2h6" />
+          </svg>
+          <span>Exam Center</span>
+        </button>
+      </nav>
+
+      <div class="header-actions">
+        <span class="pill neutral" id="header-regulator-pill">AHPRA</span>
+        <button class="btn btn-outline btn-sm" id="btn-auth-open">Sign In / Setup</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-wrap">
+    <!-- ===================================================================== -->
+    <!-- SPACE 1: STUDY HUB (Home / Readiness / Today's Queue / Mistake Clinic) -->
+    <!-- ===================================================================== -->
+    <section class="space-panel active" id="space-hub">
+      <div class="hero-banner">
+        <h1 id="hub-greeting">Welcome to Syfour Prep — OET AI</h1>
+        <p id="hub-subtitle">
+          Train every clinical skill separately in Learn Studio, then test yourself under real OET-on-Computer timing or quick shift-friendly sprints.
+        </p>
+        <div class="row">
+          <button class="btn btn-white" id="hub-cta-learn">Open Learn Studio</button>
+          <button class="btn btn-ghost" id="hub-cta-exam">Launch Exam Mock</button>
+          <button class="btn btn-ghost" id="hub-cta-profile">Set Regulator &amp; Exam Date</button>
+        </div>
+      </div>
+
+      <div class="card card-resume hidden" id="hub-resume-card">
+        <div class="row-between" style="margin-bottom: 10px;">
+          <div>
+            <h2 class="section-title" style="margin:0;">Resume In-Progress Exam</h2>
+            <div class="muted small">Paused during a ward shift? Jump right back in with your saved answers and timer.</div>
+          </div>
+          <span class="pill blue" id="hub-resume-count">0 saved</span>
+        </div>
+        <div id="hub-resume-list"></div>
+      </div>
+
+      <div class="card">
+        <div class="row-between" style="margin-bottom: 14px;">
+          <div>
+            <h2 class="section-title">4-Subtest Regulator Readiness</h2>
+            <div class="muted" id="hub-regulator-note">Target scores calibrated to official regulator pass marks.</div>
+          </div>
+          <div class="row">
+            <select id="hub-regulator-select" style="width:auto; padding:7px 11px; font-size:12.5px;" aria-label="Target regulator">
+              <option value="au_ahpra">Australia AHPRA (360 R/S, 350 L/W)</option>
+              <option value="uk_nmc">UK NMC Nursing (350 L/R/S, 300 W)</option>
+              <option value="nz">New Zealand (350 All)</option>
+              <option value="uk_gmc">UK GMC Medicine (350 All)</option>
+              <option value="us_nclex">US Nursing Pathway (350 All)</option>
+            </select>
+            <span class="pill" id="hub-readiness-pct">0% Ready</span>
+          </div>
+        </div>
+        <div class="grid-4" id="hub-scorecards"></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="row-between" style="margin-bottom: 8px;">
+            <h2 class="section-title">Today's Study Queue</h2>
+            <span class="pill blue" id="hub-daily-budget">30 min/day</span>
+          </div>
+          <div class="muted" id="hub-plan-summary" style="margin-bottom: 12px;">Loading personalized OET study queue…</div>
+          <div id="hub-queue-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="row-between" style="margin-bottom: 8px;">
+            <h2 class="section-title">Mistake Clinic</h2>
+            <span class="pill amber" id="hub-mistakes-badge">0 open</span>
+          </div>
+          <div class="muted" style="margin-bottom: 12px;">
+            Every missed Reading/Listening item, missing safety fact, or weak Speaking criterion lands here for targeted repair.
+          </div>
+          <div id="hub-mistakes-preview"></div>
+          <div style="margin-top: 12px;">
+            <button class="btn btn-outline btn-sm" id="hub-open-clinic">Open Full Mistake Clinic</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row-between" style="margin-bottom: 10px;">
+          <h2 class="section-title">Recent Graded Attempts &amp; Drills</h2>
+          <span class="muted small tabular" id="hub-attempt-count"></span>
+        </div>
+        <div id="hub-attempts-list"></div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SPACE 2: LEARN STUDIO (6 Dedicated Skill Trainers + Mistake Clinic)   -->
+    <!-- ===================================================================== -->
+    <section class="space-panel" id="space-learn">
+      <div class="card" style="padding: 16px 20px;">
+        <div class="row-between">
+          <div>
+            <h2 class="section-title">Learn Studio — Build Skills Before the Clock Starts</h2>
+            <div class="muted">Pick the exact clinical English skill you want to sharpen today. Every drill updates your Syfour Learning Map.</div>
+          </div>
+          <span class="pill green">No Timer Stress · Instant Coaching</span>
+        </div>
+      </div>
+
+      <div class="studio-tabs" id="learn-tabs" role="tablist">
+        <button class="studio-tab active" data-trainer="pronunciation">
+          <span class="studio-tab-num">01 · Voice</span>
+          <span>Pronunciation &amp; Openers</span>
+        </button>
+        <button class="studio-tab" data-trainer="dictation">
+          <span class="studio-tab-num">02 · Audio</span>
+          <span>Listening &rarr; Writing</span>
+        </button>
+        <button class="studio-tab" data-trainer="writing-craft">
+          <span class="studio-tab-num">03 · Letter</span>
+          <span>Writing Craft</span>
+        </button>
+        <button class="studio-tab" data-trainer="translation">
+          <span class="studio-tab-num">04 · Patient</span>
+          <span>Jargon Translator</span>
+        </button>
+        <button class="studio-tab" data-trainer="reading-traps">
+          <span class="studio-tab-num">05 · Logic</span>
+          <span>Reading Traps</span>
+        </button>
+        <button class="studio-tab" data-trainer="lessons">
+          <span class="studio-tab-num">06 · Rules</span>
+          <span>Concept Lessons</span>
+        </button>
+        <button class="studio-tab" data-trainer="mistakes" id="tab-mistake-clinic">
+          <span class="studio-tab-num">Repair Queue</span>
+          <span>Mistake Clinic (<span id="learn-mistakes-count">0</span>)</span>
+        </button>
+      </div>
+
+      <div id="learn-workspace"></div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SPACE 3: EXAM CENTER (Full Real-Exam Mock vs. Quick Exam Sprint)      -->
+    <!-- ===================================================================== -->
+    <section class="space-panel" id="space-exams">
+      <div id="exam-launcher">
+        <div class="card">
+          <h2 class="section-title">Exam Center — Real OET Strictness on Your Schedule</h2>
+          <div class="muted" style="margin-bottom: 16px;">
+            Both modes use identical real-exam marking rules, clinical safety caps, and the official 0–500 OET score scale.
+          </div>
+
+          <div class="mode-switch">
+            <button class="mode-card active" data-mode="full" id="mode-btn-full">
+              <div class="row-between" style="margin-bottom: 6px;">
+                <strong>Full Real-Exam Mock</strong>
+                <span class="pill red">Strict Test-Day</span>
+              </div>
+              <div class="muted small">
+                Official OET-on-Computer lengths &amp; locks: 42-Q Reading (15m Part A auto-lock), 42-Q Listening (single-play audio), 45m Writing (5m locked read + 40m write), 20m Speaking (2 full roleplays).
+              </div>
+            </button>
+            <button class="mode-card" data-mode="quick" id="mode-btn-quick">
+              <div class="row-between" style="margin-bottom: 6px;">
+                <strong>Quick Exam Sprint</strong>
+                <span class="pill">5–20 Min Shift-Friendly</span>
+              </div>
+              <div class="muted small">
+                Short realistic exams for busy ward shifts: 14-Q Reading (12m), 14-Q Listening (10m), 20m Writing sprint, 5m Speaking sprint — same strict 0–500 grading.
+              </div>
+            </button>
+          </div>
+
+          <div class="grid-2" id="exam-subtest-cards"></div>
+        </div>
+      </div>
+
+      <div id="exam-runner" class="hidden"></div>
+    </section>
+  </main>
+
+  <!-- Student Onboarding / Sign-In Modal -->
+  <div class="modal-backdrop" id="auth-modal" aria-hidden="true">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+      <div class="row-between" style="margin-bottom: 12px;">
+        <h3 style="margin:0; font-size:17.5px; font-family:var(--font-display);" id="auth-modal-title">Student Profile &amp; Sign In</h3>
+        <button class="btn btn-outline btn-sm" id="btn-auth-close">Close</button>
+      </div>
+
+      <div id="auth-alert"></div>
+
+      <div class="row" style="margin-bottom: 14px;" id="auth-mode-tabs">
+        <button class="btn btn-primary btn-sm" id="tab-register">New Student</button>
+        <button class="btn btn-outline btn-sm" id="tab-login">Existing Account</button>
+      </div>
+
+      <form id="auth-form">
+        <div id="register-only-fields">
+          <div class="field">
+            <label for="auth-name">Full Name</label>
+            <input type="text" id="auth-name" placeholder="e.g. Sunita Gurung, RN" />
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="auth-profession">Profession</label>
+              <select id="auth-profession">
+                <option value="nursing">Nursing</option>
+                <option value="medicine">Medicine</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="auth-regulator">Target Regulator</label>
+              <select id="auth-regulator">
+                <option value="au_ahpra">Australia AHPRA (360 R/S)</option>
+                <option value="uk_nmc">UK NMC (300 W, 350 L/R/S)</option>
+                <option value="nz">New Zealand (350 All)</option>
+                <option value="uk_gmc">UK GMC (350 All)</option>
+                <option value="us_nclex">US Nursing (350 All)</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="auth-exam-date">Target Exam Date (optional)</label>
+              <input type="date" id="auth-exam-date" />
+            </div>
+            <div class="field">
+              <label for="auth-minutes">Daily Study Minutes</label>
+              <input type="number" id="auth-minutes" value="30" min="10" max="180" />
+            </div>
+          </div>
+        </div>
+
+        <div class="field" id="auth-contact-wrap">
+          <label for="auth-contact">Phone / WhatsApp or Email</label>
+          <input type="text" id="auth-contact" placeholder="9841000000 or name@example.com" required />
+        </div>
+        <div class="field" id="auth-password-wrap">
+          <label for="auth-password">Password (min 6 chars)</label>
+          <input type="password" id="auth-password" placeholder="••••••" required />
+        </div>
+
+        <div class="row-between" style="margin-top: 14px;">
+          <button type="submit" class="btn btn-primary" id="auth-submit-btn">Create Student Profile</button>
+          <button type="button" class="btn btn-outline btn-sm hidden" id="auth-logout-btn">Sign Out</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <footer class="legal-footer" id="legal-footer">
+    Syfour Prep is an independent English communication study tool for OET™ preparation. Not medical advice or clinical decision support. Not affiliated with Cambridge Boxhill Language Assessment (OET).
+  </footer>
+
+  <script>window.SYFOUR_OET_CONFIG = { apiBase: "https://ybvgcmikudvsfxnpewwc.supabase.co/functions/v1/oet-prep" };</script>
+  <script type="module" src="/assets/app.js"></script>
+</body>
+</html>

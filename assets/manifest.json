@@ -1,0 +1,17 @@
+{
+  "name": "Syfour Prep — OET AI",
+  "short_name": "Syfour OET",
+  "description": "Mobile-first OET Healthcare English study studio & strict real-exam mock simulator for Nurses and Doctors.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f7f6",
+  "theme_color": "#0d736a",
+  "icons": [
+    {
+      "src": "/assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

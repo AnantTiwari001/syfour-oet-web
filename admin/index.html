@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0d736a" />
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" />
+  <title>Syfour Prep — Beta Cohort Analytics</title>
+  <link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">Syfour Prep — Beta Cohort Admin</div>
+          <div class="brand-sub">Live SQLite Student Outcomes, Mistake Trends &amp; AI COGS Monitor</div>
+        </div>
+      </div>
+      <div class="row">
+        <a href="/" class="btn btn-outline btn-sm" style="text-decoration:none;">&larr; Student App</a>
+        <button class="btn btn-primary btn-sm" id="btn-refresh">Refresh</button>
+        <button class="btn btn-outline btn-sm" id="btn-export">Export JSON</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-wrap">
+    <div id="admin-alert"></div>
+    <div class="grid-4" id="kpi-grid" style="margin-bottom:16px;"></div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2 class="section-title" style="margin-bottom:10px;">Exam Performance by Sub-Test</h2>
+        <div class="table-wrap" id="subtest-table"></div>
+      </div>
+      <div class="card">
+        <h2 class="section-title" style="margin-bottom:10px;">Cohort Regulator &amp; Profession Split</h2>
+        <div id="regulator-split"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 class="section-title">Top Recurring Student Mistakes (Mistake Clinic)</h2>
+      <div class="muted small" style="margin-bottom:12px;">Highest-frequency gaps across your beta cohort — prioritize these in future drills and coaching.</div>
+      <div class="table-wrap" id="mistakes-table"></div>
+    </div>
+
+    <div class="card">
+      <h2 class="section-title" style="margin-bottom:10px;">Registered Student Roster</h2>
+      <div class="table-wrap" id="students-table"></div>
+    </div>
+  </main>
+
+  <script>window.SYFOUR_OET_CONFIG = { apiBase: "https://ybvgcmikudvsfxnpewwc.supabase.co/functions/v1/oet-prep" };</script>
+  <script type="module">
+    const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    let lastData = null;
+
+    const initialParams = new URLSearchParams(window.location.search);
+    const adminSecret = initialParams.get("secret") || "";
+    if (adminSecret && window.history?.replaceState) {
+      initialParams.delete("secret");
+      const cleanQs = initialParams.toString();
+      window.history.replaceState(null, "", window.location.pathname + (cleanQs ? `?${cleanQs}` : ""));
+    }
+
+    const API_BASE = ((window.SYFOUR_OET_CONFIG && window.SYFOUR_OET_CONFIG.apiBase) || "").replace(/\/+$/, "");
+
+    async function load() {
+      const alertEl = document.getElementById("admin-alert");
+      alertEl.innerHTML = "";
+      const headers = adminSecret ? { "x-admin-secret": adminSecret } : {};
+      try {
+        const res = await fetch(`${API_BASE}/api/v1/admin/overview`, { headers });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || `HTTP ${res.status}`);
+        lastData = data;
+        render(data);
+      } catch (err) {
+        alertEl.innerHTML = `<div class="alert alert-red">${esc(err.message)}</div>`;
+      }
+    }
+
+    function render(d) {
+      const avgDelta = Number(d.writingRewriteStats.avgDelta ?? 0);
+      const deltaText = d.writingRewriteStats.revisions > 0 ? (avgDelta >= 0 ? `+${avgDelta}` : String(avgDelta)) : "—";
+      document.getElementById("kpi-grid").innerHTML = `
+        <div class="subtest-card">
+          <div class="muted small">Registered / Total Learners</div>
+          <div class="subtest-score">${d.registeredStudents} <span class="muted small">/ ${d.totalLearners}</span></div>
+          <div class="muted small tabular">${d.totalDrills} Learn Studio drills completed</div>
+        </div>
+        <div class="subtest-card">
+          <div class="muted small">Graded Exams &amp; Pass Rate</div>
+          <div class="subtest-score">${d.totalAttempts}</div>
+          <div class="muted small tabular">${d.overallPassRatePct}% Grade B+ (&ge;350)</div>
+        </div>
+        <div class="subtest-card">
+          <div class="muted small">Avg Writing Rewrite Climb</div>
+          <div class="subtest-score">${deltaText}</div>
+          <div class="muted small tabular">${d.writingRewriteStats.revisions} revision chain(s)</div>
+        </div>
+        <div class="subtest-card">
+          <div class="muted small">AI Spend vs. NPR ${d.target90DayCogsNpr} Target</div>
+          <div class="subtest-score">NPR ${d.spend.totalNpr.toFixed(2)}</div>
+          <div class="muted small tabular">Avg NPR ${d.avgNprPerLearner}/learner · $${d.spend.totalUsd.toFixed(4)} (${d.spend.totalCalls} calls)</div>
+        </div>
+      `;
+
+      document.getElementById("subtest-table").innerHTML = `
+        <table class="data-table">
+          <thead><tr><th>Sub-Test</th><th>Attempts</th><th>Avg Score</th><th>Pass Rate (&ge;350)</th></tr></thead>
+          <tbody>
+            ${d.bySubtest.map((s) => `
+              <tr>
+                <td style="text-transform:capitalize; font-weight:700;">${esc(s.subtest)}</td>
+                <td class="tabular">${s.attempts}</td>
+                <td class="tabular">${s.avgScore !== null ? `${s.avgScore}/500` : "—"}</td>
+                <td class="tabular">${s.attempts ? `${s.passRatePct}%` : "—"}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      `;
+
+      const regs = Object.entries(d.byRegulator || {});
+      document.getElementById("regulator-split").innerHTML = regs.length
+        ? regs.map(([k, v]) => `<div class="card-soft row-between" style="margin-bottom:8px;"><strong>${esc(k)}</strong><span class="pill">${v} student(s)</span></div>`).join("")
+        : `<div class="muted small">No registered students yet.</div>`;
+
+      document.getElementById("mistakes-table").innerHTML = d.topMistakes.length
+        ? `<table class="data-table">
+             <thead><tr><th>Sub-Test</th><th>Type</th><th>Prompt</th><th>Seen</th><th>Open</th></tr></thead>
+             <tbody>
+               ${d.topMistakes.map((m) => `
+                 <tr>
+                   <td><span class="pill">${esc(m.subtest.toUpperCase())}</span></td>
+                   <td>${esc(m.mistakeType.replace(/_/g, " "))}</td>
+                   <td>${esc(m.prompt)}</td>
+                   <td class="tabular"><strong>${m.totalSeen}x</strong></td>
+                   <td class="tabular">${m.openCount}</td>
+                 </tr>
+               `).join("")}
+             </tbody>
+           </table>`
+        : `<div class="muted small">No mistakes captured yet.</div>`;
+
+      document.getElementById("students-table").innerHTML = d.students.length
+        ? `<table class="data-table">
+             <thead><tr><th>Student</th><th>Track / Regulator</th><th>Exam Date</th><th>Exams</th><th>Drills</th><th>Open Mistakes</th></tr></thead>
+             <tbody>
+               ${d.students.map((s) => `
+                 <tr>
+                   <td><strong>${esc(s.name)}</strong><div class="muted small">${esc(s.contact)}</div></td>
+                   <td><span class="pill neutral">${esc(s.profession)}</span> <span class="pill">${esc(s.targetRegulator)}</span></td>
+                   <td class="tabular">${esc(s.examDate || "—")}</td>
+                   <td class="tabular">${s.attempts}</td>
+                   <td class="tabular">${s.drills}</td>
+                   <td class="tabular">${s.openMistakes}</td>
+                 </tr>
+               `).join("")}
+             </tbody>
+           </table>`
+        : `<div class="muted small">No students registered yet.</div>`;
+    }
+
+    document.getElementById("btn-refresh").addEventListener("click", load);
+    document.getElementById("btn-export").addEventListener("click", () => {
+      if (!lastData) return;
+      const blob = new Blob([JSON.stringify(lastData, null, 2)], { type: "application/json" });
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = `syfour-oet-cohort-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+    });
+
+    load();
+  </script>
+</body>
+</html>
