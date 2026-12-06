@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" />
   <title>Syfour Prep — OET AI (Healthcare English Studio &amp; Exam Center)</title>
-  <link rel="stylesheet" href="/assets/styles.css?v=20261205-studio2b" />
+  <link rel="stylesheet" href="/assets/styles.css?v=20261206-studio2c" />
 </head>
 <body>
   <header class="app-header">
@@ -129,6 +129,47 @@
         </div>
       </div>
 
+      <div class="card" id="hub-progress-card">
+        <div class="row-between" style="margin-bottom: 12px;">
+          <div>
+            <h2 class="section-title" style="margin:0;">Study Streak &amp; Score-Climb Trend</h2>
+            <div class="muted small">Nepal Time (+05:45) daily momentum and 0–500 mock progression toward your regulator target.</div>
+          </div>
+          <span class="pill" id="hub-streak-badge">0-day streak</span>
+        </div>
+        <div class="progress-grid">
+          <div class="streak-panel">
+            <div class="streak-top">
+              <svg class="goal-ring" viewBox="0 0 56 56" aria-hidden="true">
+                <circle class="goal-ring-bg" cx="28" cy="28" r="22" />
+                <circle class="goal-ring-fg" id="hub-goal-ring-arc" cx="28" cy="28" r="22" stroke-dasharray="138.23" stroke-dashoffset="138.23" />
+                <text class="goal-ring-text tabular" id="hub-goal-ring-pct" x="28" y="28">0m</text>
+              </svg>
+              <div>
+                <div style="font-family:var(--font-display); font-weight:800; font-size:14px;" id="hub-streak-title">0 / 30 min today</div>
+                <div class="muted small" id="hub-streak-sub">Complete any drill or mock to ignite your streak.</div>
+              </div>
+            </div>
+            <div class="streak-strip" id="hub-streak-strip" aria-label="Last 7 days activity"></div>
+          </div>
+
+          <div class="trend-panel">
+            <div class="row-between">
+              <strong class="small">Score-Climb Timeline (0–500)</strong>
+              <div class="trend-legend" id="hub-trend-legend">
+                <span class="legend-dot"><i style="background:#0d736a"></i>Reading</span>
+                <span class="legend-dot"><i style="background:#2563eb"></i>Listening</span>
+                <span class="legend-dot"><i style="background:#d97706"></i>Writing</span>
+                <span class="legend-dot"><i style="background:#7c3aed"></i>Speaking</span>
+              </div>
+            </div>
+            <div class="trend-chart-wrap" id="hub-trend-chart">
+              <div class="muted small" style="padding:26px 0; text-align:center;">Complete your first Quick Sprint or Full Mock to plot your 0–500 climb.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div class="grid-2">
         <div class="card">
           <div class="row-between" style="margin-bottom: 6px;">
@@ -224,6 +265,11 @@
           <div>
             <h2>Exam Center</h2>
             <div class="muted small">Identical OET marking rubrics, clinical safety caps, and 0–500 scoring in both modes.</div>
+          </div>
+          <div class="segmented-control" id="exam-prof-filter" role="tablist" aria-label="Filter Writing & Speaking by profession">
+            <button type="button" class="seg-btn active" data-prof-filter="nursing" role="tab" aria-selected="true">Nursing</button>
+            <button type="button" class="seg-btn" data-prof-filter="medicine" role="tab" aria-selected="false">Medicine</button>
+            <button type="button" class="seg-btn" data-prof-filter="all" role="tab" aria-selected="false">All</button>
           </div>
         </div>
 
@@ -337,6 +383,25 @@
     </div>
   </div>
 
+  <!-- Reusable One-Way Phase-Lock & Submit Confirmation Modal -->
+  <div class="modal-backdrop" id="confirm-modal" aria-hidden="true">
+    <div class="modal-card confirm-card" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-body">
+      <div class="modal-head">
+        <h3 style="margin:0; font-size:16.5px; font-family:var(--font-display);" id="confirm-title">Confirm Action</h3>
+        <button type="button" class="icon-btn" id="confirm-close-btn" aria-label="Close confirmation">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p id="confirm-body" style="margin:0; font-size:14px; color:var(--ink-secondary); line-height:1.55;"></p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline btn-sm" id="confirm-cancel-btn">Keep Working</button>
+        <button type="button" class="btn btn-amber" style="flex:1;" id="confirm-ok-btn">Continue</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast-region" id="toast-region" aria-live="polite"></div>
 
   <footer class="legal-footer" id="legal-footer">
@@ -344,6 +409,6 @@
   </footer>
 
   <script>window.SYFOUR_OET_CONFIG = { apiBase: "https://ybvgcmikudvsfxnpewwc.supabase.co/functions/v1/oet-prep" };</script>
-  <script type="module" src="/assets/app.js?v=20261205-studio2b"></script>
+  <script type="module" src="/assets/app.js?v=20261206-studio2c"></script>
 </body>
 </html>

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" />
   <title>Syfour Prep — Beta Cohort Analytics</title>
-  <link rel="stylesheet" href="/assets/styles.css?v=20261205-studio2b" />
+  <link rel="stylesheet" href="/assets/styles.css?v=20261206-studio2c" />
 </head>
 <body>
   <header class="app-header">
@@ -22,7 +22,7 @@
         </div>
         <div>
           <div class="brand-title">Syfour Prep — Beta Cohort Admin</div>
-          <div class="brand-sub">Live SQLite Student Outcomes, Mistake Trends &amp; AI COGS Monitor</div>
+          <div class="brand-sub">Live Cohort Outcomes, AI Latency Telemetry &amp; Student Inspector</div>
         </div>
       </div>
       <div class="row">
@@ -48,6 +48,27 @@
       </div>
     </div>
 
+    <div class="grid-2">
+      <div class="card">
+        <div class="row-between" style="margin-bottom:10px;">
+          <div>
+            <h2 class="section-title" style="margin:0;">AI Cost &amp; Latency by Purpose</h2>
+            <div class="muted small">Live OpenRouter &amp; speech telemetry (green &lt;1.5s, amber &lt;3.5s, red &ge;3.5s).</div>
+          </div>
+        </div>
+        <div class="table-wrap" id="purpose-table"></div>
+      </div>
+      <div class="card">
+        <div class="row-between" style="margin-bottom:10px;">
+          <div>
+            <h2 class="section-title" style="margin:0;">Recent Live AI Calls</h2>
+            <div class="muted small">Latest model calls, response status, latency, and NPR cost.</div>
+          </div>
+        </div>
+        <div class="table-wrap" id="recent-calls-table"></div>
+      </div>
+    </div>
+
     <div class="card">
       <h2 class="section-title">Top Recurring Student Mistakes (Mistake Clinic)</h2>
       <div class="muted small" style="margin-bottom:12px;">Highest-frequency gaps across your beta cohort — prioritize these in future drills and coaching.</div>
@@ -55,11 +76,38 @@
     </div>
 
     <div class="card">
-      <h2 class="section-title" style="margin-bottom:10px;">Registered Student Roster</h2>
+      <div class="row-between" style="margin-bottom:12px; gap:12px;">
+        <div>
+          <h2 class="section-title" style="margin:0;">Registered Student Roster &amp; Inspector</h2>
+          <div class="muted small">Click Inspect on any student or look up a guest ID (<code>gst_…</code>) to audit attempts, safety caps, drills &amp; AI spend.</div>
+        </div>
+        <form id="inspect-lookup-form" class="row" style="gap:8px; flex-wrap:nowrap;">
+          <input type="text" id="inspect-learner-input" placeholder="Lookup learner ID (e.g. gst_…)" style="width:220px; min-height:36px; padding:6px 10px;" />
+          <button type="submit" class="btn btn-outline btn-sm">Inspect ID</button>
+        </form>
+      </div>
       <div class="table-wrap" id="students-table"></div>
     </div>
   </main>
 
+  <!-- Student Attempt & Telemetry Inspector Modal -->
+  <div class="modal-backdrop" id="inspect-modal" aria-hidden="true">
+    <div class="modal-card admin-modal-wide" role="dialog" aria-modal="true" aria-labelledby="inspect-modal-title">
+      <div class="modal-head">
+        <div>
+          <h3 style="margin:0; font-size:17px; font-family:var(--font-display);" id="inspect-modal-title">Student Attempt Inspector</h3>
+          <div class="muted small" id="inspect-modal-sub" style="margin-top:2px;">Loading learner dossier…</div>
+        </div>
+        <button class="icon-btn" id="inspect-close-btn" type="button" aria-label="Close inspector">&times;</button>
+      </div>
+      <div class="modal-body" id="inspect-modal-body"></div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline btn-sm" id="inspect-done-btn" style="margin-left:auto;">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>window.SYFOUR_OET_CONFIG = { apiBase: "https://ybvgcmikudvsfxnpewwc.supabase.co/functions/v1/oet-prep" };</script>
   <script type="module">
     const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
     let lastData = null;
@@ -74,12 +122,38 @@
 
     const API_BASE = ((window.SYFOUR_OET_CONFIG && window.SYFOUR_OET_CONFIG.apiBase) || "").replace(/\/+$/, "");
 
+    function fmtMs(ms) {
+      if (ms === null || ms === undefined || !Number.isFinite(Number(ms))) return "—";
+      const n = Math.round(Number(ms));
+      return n >= 1000 ? `${(n / 1000).toFixed(2)}s` : `${n}ms`;
+    }
+
+    function latencyClass(ms) {
+      if (ms === null || ms === undefined) return "";
+      if (ms >= 3500) return "critical";
+      if (ms >= 1500) return "slow";
+      return "";
+    }
+
+    function shortTime(iso) {
+      if (!iso) return "—";
+      try {
+        const d = new Date(iso);
+        return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+      } catch {
+        return String(iso).slice(0, 16);
+      }
+    }
+
+    function authHeaders() {
+      return adminSecret ? { "x-admin-secret": adminSecret } : {};
+    }
+
     async function load() {
       const alertEl = document.getElementById("admin-alert");
       alertEl.innerHTML = "";
-      const headers = adminSecret ? { "x-admin-secret": adminSecret } : {};
       try {
-        const res = await fetch(`${API_BASE}/api/v1/admin/overview`, { headers });
+        const res = await fetch(`${API_BASE}/api/v1/admin/overview`, { headers: authHeaders() });
         const data = await res.json();
         if (!res.ok) throw new Error(data.message || `HTTP ${res.status}`);
         lastData = data;
@@ -90,8 +164,14 @@
     }
 
     function render(d) {
-      const avgDelta = Number(d.writingRewriteStats.avgDelta ?? 0);
-      const deltaText = d.writingRewriteStats.revisions > 0 ? (avgDelta >= 0 ? `+${avgDelta}` : String(avgDelta)) : "—";
+      const avgDelta = Number(d.writingRewriteStats?.avgDelta ?? 0);
+      const deltaText = (d.writingRewriteStats?.revisions ?? 0) > 0
+        ? (avgDelta >= 0 ? `+${avgDelta} pts` : `${avgDelta} pts`)
+        : "—";
+      const avgLat = d.spend?.avgLatencyMs ?? null;
+      const p95Lat = d.spend?.p95LatencyMs ?? null;
+      const errPct = Number(d.spend?.errorRatePct ?? 0);
+
       document.getElementById("kpi-grid").innerHTML = `
         <div class="subtest-card">
           <div class="muted small">Registered / Total Learners</div>
@@ -100,18 +180,18 @@
         </div>
         <div class="subtest-card">
           <div class="muted small">Graded Exams &amp; Pass Rate</div>
-          <div class="subtest-score">${d.totalAttempts}</div>
-          <div class="muted small tabular">${d.overallPassRatePct}% Grade B+ (&ge;350)</div>
+          <div class="subtest-score">${d.totalAttempts} <span class="pill ${d.overallPassRatePct >= 60 ? "green" : "amber"}" style="vertical-align:middle;">${d.overallPassRatePct}% B+</span></div>
+          <div class="muted small tabular">Writing rewrite climb: ${esc(deltaText)} (${d.writingRewriteStats?.revisions ?? 0})</div>
         </div>
         <div class="subtest-card">
-          <div class="muted small">Avg Writing Rewrite Climb</div>
-          <div class="subtest-score">${deltaText}</div>
-          <div class="muted small tabular">${d.writingRewriteStats.revisions} revision chain(s)</div>
+          <div class="muted small">AI Latency (Avg / P95)</div>
+          <div class="subtest-score">${esc(fmtMs(avgLat))} <span class="muted small">/ ${esc(fmtMs(p95Lat))}</span></div>
+          <div class="muted small tabular">${errPct.toFixed(1)}% error rate · ${d.spend?.totalCalls ?? 0} calls</div>
         </div>
         <div class="subtest-card">
           <div class="muted small">AI Spend vs. NPR ${d.target90DayCogsNpr} Target</div>
-          <div class="subtest-score">NPR ${d.spend.totalNpr.toFixed(2)}</div>
-          <div class="muted small tabular">Avg NPR ${d.avgNprPerLearner}/learner · $${d.spend.totalUsd.toFixed(4)} (${d.spend.totalCalls} calls)</div>
+          <div class="subtest-score">NPR ${Number(d.spend?.totalNpr ?? 0).toFixed(2)}</div>
+          <div class="muted small tabular">Avg NPR ${d.avgNprPerLearner}/learner · $${Number(d.spend?.totalUsd ?? 0).toFixed(4)}</div>
         </div>
       `;
 
@@ -119,7 +199,7 @@
         <table class="data-table">
           <thead><tr><th>Sub-Test</th><th>Attempts</th><th>Avg Score</th><th>Pass Rate (&ge;350)</th></tr></thead>
           <tbody>
-            ${d.bySubtest.map((s) => `
+            ${(d.bySubtest || []).map((s) => `
               <tr>
                 <td style="text-transform:capitalize; font-weight:700;">${esc(s.subtest)}</td>
                 <td class="tabular">${s.attempts}</td>
@@ -131,12 +211,76 @@
         </table>
       `;
 
+      const profs = Object.entries(d.byProfession || {});
       const regs = Object.entries(d.byRegulator || {});
-      document.getElementById("regulator-split").innerHTML = regs.length
-        ? regs.map(([k, v]) => `<div class="card-soft row-between" style="margin-bottom:8px;"><strong>${esc(k)}</strong><span class="pill">${v} student(s)</span></div>`).join("")
-        : `<div class="muted small">No registered students yet.</div>`;
+      document.getElementById("regulator-split").innerHTML = `
+        <div class="meta-eyebrow" style="margin-bottom:6px;">By Clinical Profession</div>
+        ${
+          profs.length
+            ? `<div class="row" style="gap:8px; margin-bottom:14px;">
+                 ${profs.map(([k, v]) => `
+                   <div class="card-soft row-between" style="flex:1 1 140px; padding:10px 12px;">
+                     <strong style="text-transform:capitalize;">${esc(k)}</strong>
+                     <span class="pill ${k === "nursing" ? "" : "blue"}">${v}</span>
+                   </div>
+                 `).join("")}
+               </div>`
+            : `<div class="muted small" style="margin-bottom:12px;">No registered profession data yet.</div>`
+        }
+        <div class="meta-eyebrow" style="margin-bottom:6px;">By Target Regulator</div>
+        ${
+          regs.length
+            ? regs.map(([k, v]) => `<div class="card-soft row-between" style="margin-bottom:8px; padding:10px 12px;"><strong>${esc(k)}</strong><span class="pill neutral">${v} student(s)</span></div>`).join("")
+            : `<div class="muted small">No registered students yet.</div>`
+        }
+      `;
 
-      document.getElementById("mistakes-table").innerHTML = d.topMistakes.length
+      const purposes = Object.entries(d.spend?.byPurpose || {}).sort((a, b) => (b[1].npr ?? 0) - (a[1].npr ?? 0));
+      document.getElementById("purpose-table").innerHTML = purposes.length
+        ? `<table class="data-table">
+             <thead><tr><th>Purpose</th><th>Calls</th><th>Avg / P95</th><th>Cost (NPR)</th></tr></thead>
+             <tbody>
+               ${purposes.map(([purpose, stat]) => {
+                 const barPct = stat.avgLatencyMs ? Math.min(100, Math.round((stat.avgLatencyMs / 5000) * 100)) : 0;
+                 const cls = latencyClass(stat.avgLatencyMs);
+                 return `
+                   <tr>
+                     <td><code class="small">${esc(purpose)}</code></td>
+                     <td class="tabular">${stat.calls}</td>
+                     <td class="tabular">
+                       <div>${esc(fmtMs(stat.avgLatencyMs))} <span class="muted small">/ ${esc(fmtMs(stat.p95LatencyMs))}</span></div>
+                       <div class="latency-bar-track"><div class="latency-bar-fill ${cls}" style="width:${barPct}%"></div></div>
+                     </td>
+                     <td class="tabular"><strong>NPR ${Number(stat.npr ?? 0).toFixed(2)}</strong></td>
+                   </tr>
+                 `;
+               }).join("")}
+             </tbody>
+           </table>`
+        : `<div class="muted small">No AI meter rows logged yet.</div>`;
+
+      const recentCalls = d.spend?.recentCalls || [];
+      document.getElementById("recent-calls-table").innerHTML = recentCalls.length
+        ? `<table class="data-table">
+             <thead><tr><th>Purpose &amp; Model</th><th>Status</th><th>Latency</th><th>NPR</th><th>Time</th></tr></thead>
+             <tbody>
+               ${recentCalls.slice(0, 12).map((c) => `
+                 <tr>
+                   <td>
+                     <strong class="small">${esc(c.purpose)}</strong>
+                     <div class="muted small">${esc(c.model || c.driver)}</div>
+                   </td>
+                   <td><span class="pill ${c.ok ? "green" : "red"}">${c.ok ? "OK" : "ERR"}</span></td>
+                   <td class="tabular">${esc(fmtMs(c.latencyMs))}</td>
+                   <td class="tabular">${Number(c.costNpr ?? 0).toFixed(3)}</td>
+                   <td class="muted small tabular">${esc(shortTime(c.at))}</td>
+                 </tr>
+               `).join("")}
+             </tbody>
+           </table>`
+        : `<div class="muted small">No recent AI calls recorded yet.</div>`;
+
+      document.getElementById("mistakes-table").innerHTML = (d.topMistakes || []).length
         ? `<table class="data-table">
              <thead><tr><th>Sub-Test</th><th>Type</th><th>Prompt</th><th>Seen</th><th>Open</th></tr></thead>
              <tbody>
@@ -153,24 +297,164 @@
            </table>`
         : `<div class="muted small">No mistakes captured yet.</div>`;
 
-      document.getElementById("students-table").innerHTML = d.students.length
+      const studentsEl = document.getElementById("students-table");
+      studentsEl.innerHTML = (d.students || []).length
         ? `<table class="data-table">
-             <thead><tr><th>Student</th><th>Track / Regulator</th><th>Exam Date</th><th>Exams</th><th>Drills</th><th>Open Mistakes</th></tr></thead>
+             <thead><tr><th>Student</th><th>Track / Regulator</th><th>Exam Date</th><th>Exams</th><th>Drills</th><th>Open Mistakes</th><th>Action</th></tr></thead>
              <tbody>
                ${d.students.map((s) => `
                  <tr>
-                   <td><strong>${esc(s.name)}</strong><div class="muted small">${esc(s.contact)}</div></td>
+                   <td><strong>${esc(s.name)}</strong><div class="muted small">${esc(s.contact)} · <code>${esc(s.id)}</code></div></td>
                    <td><span class="pill neutral">${esc(s.profession)}</span> <span class="pill">${esc(s.targetRegulator)}</span></td>
                    <td class="tabular">${esc(s.examDate || "—")}</td>
                    <td class="tabular">${s.attempts}</td>
                    <td class="tabular">${s.drills}</td>
                    <td class="tabular">${s.openMistakes}</td>
+                   <td><button type="button" class="btn btn-outline btn-sm" data-inspect-id="${esc(s.id)}">Inspect</button></td>
                  </tr>
                `).join("")}
              </tbody>
            </table>`
-        : `<div class="muted small">No students registered yet.</div>`;
+        : `<div class="muted small">No students registered yet. Use the Learner ID lookup above to inspect any guest session.</div>`;
+
+      studentsEl.querySelectorAll("[data-inspect-id]").forEach((btn) => {
+        btn.addEventListener("click", () => inspectStudent(btn.dataset.inspectId));
+      });
     }
+
+    const modal = document.getElementById("inspect-modal");
+    const closeInspector = () => {
+      modal.classList.remove("open");
+      modal.setAttribute("aria-hidden", "true");
+    };
+    document.getElementById("inspect-close-btn").addEventListener("click", closeInspector);
+    document.getElementById("inspect-done-btn").addEventListener("click", closeInspector);
+    modal.addEventListener("click", (e) => { if (e.target === modal) closeInspector(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && modal.classList.contains("open")) closeInspector(); });
+
+    async function inspectStudent(learnerId) {
+      const id = String(learnerId || "").trim();
+      if (!id) return;
+      const titleEl = document.getElementById("inspect-modal-title");
+      const subEl = document.getElementById("inspect-modal-sub");
+      const bodyEl = document.getElementById("inspect-modal-body");
+      titleEl.textContent = `Inspecting ${id}`;
+      subEl.textContent = "Fetching attempts, drills, mistakes & AI telemetry…";
+      bodyEl.innerHTML = `<div class="row muted"><span class="spinner"></span><span>Loading learner dossier…</span></div>`;
+      modal.classList.add("open");
+      modal.setAttribute("aria-hidden", "false");
+
+      try {
+        const res = await fetch(`${API_BASE}/api/v1/admin/students/${encodeURIComponent(id)}`, { headers: authHeaders() });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.message || `HTTP ${res.status}`);
+
+        const st = d.student;
+        titleEl.textContent = st ? `${st.name} (${st.profession.toUpperCase()})` : `Guest Learner (${d.learnerId})`;
+        subEl.textContent = st
+          ? `${st.contact} · ${st.targetRegulator} · Target exam: ${st.examDate || "Not set"} · ID: ${d.learnerId}`
+          : `Unregistered guest session · ID: ${d.learnerId}`;
+
+        const openM = (d.mistakes || []).filter((m) => m.status === "open").length;
+        bodyEl.innerHTML = `
+          <div class="grid-4" style="margin-bottom:14px;">
+            <div class="card-soft">
+              <div class="muted small">Graded Exams</div>
+              <div class="subtest-score" style="font-size:20px;">${(d.attempts || []).length}</div>
+            </div>
+            <div class="card-soft">
+              <div class="muted small">Studio Drills</div>
+              <div class="subtest-score" style="font-size:20px;">${(d.drills || []).length}</div>
+            </div>
+            <div class="card-soft">
+              <div class="muted small">Open Mistakes</div>
+              <div class="subtest-score" style="font-size:20px;">${openM}</div>
+            </div>
+            <div class="card-soft">
+              <div class="muted small">Learner AI Spend</div>
+              <div class="subtest-score" style="font-size:20px;">NPR ${Number(d.spend?.totalNpr ?? 0).toFixed(2)}</div>
+              <div class="muted small tabular">${d.spend?.totalCalls ?? 0} calls · avg ${esc(fmtMs(d.spend?.avgLatencyMs))}</div>
+            </div>
+          </div>
+
+          <h4 class="section-title" style="margin:0 0 8px;">Exam Attempts (${(d.attempts || []).length})</h4>
+          ${
+            (d.attempts || []).length
+              ? `<div class="table-wrap" style="margin-bottom:14px;">
+                   <table class="data-table">
+                     <thead><tr><th>Sub-Test</th><th>Mode</th><th>Score</th><th>Band</th><th>Notes / Cap</th><th>Date</th></tr></thead>
+                     <tbody>
+                       ${d.attempts.map((a) => {
+                         const cap = a.report?.strictCapReason || "";
+                         const delta = typeof a.report?.scoreDelta === "number" ? ` (${a.report.scoreDelta >= 0 ? "+" : ""}${a.report.scoreDelta} revision)` : "";
+                         return `
+                           <tr>
+                             <td style="text-transform:capitalize; font-weight:700;">${esc(a.subtest)}</td>
+                             <td><span class="pill ${a.mode === "full" ? "slate" : "neutral"}">${esc(a.mode)}</span></td>
+                             <td class="tabular"><strong>${a.scaledScore}/500</strong>${esc(delta)}</td>
+                             <td><span class="pill ${a.scaledScore >= 350 ? "green" : "amber"}">${esc(a.band)}</span></td>
+                             <td class="small muted">${cap ? `<span style="color:var(--red); font-weight:600;">${esc(cap)}</span>` : "—"}</td>
+                             <td class="muted small tabular">${esc(shortTime(a.createdAt))}</td>
+                           </tr>
+                         `;
+                       }).join("")}
+                     </tbody>
+                   </table>
+                 </div>`
+              : `<div class="muted small" style="margin-bottom:14px;">No graded exam attempts yet.</div>`
+          }
+
+          <h4 class="section-title" style="margin:0 0 8px;">Recent Learn Studio Drills (${(d.drills || []).length})</h4>
+          ${
+            (d.drills || []).length
+              ? `<div style="margin-bottom:14px;">
+                   ${d.drills.slice(0, 10).map((dr) => `
+                     <div class="list-row">
+                       <div>
+                         <span class="pill neutral">${esc(dr.trainer)}</span>
+                         <strong class="small" style="margin-left:6px;">${esc(dr.drillId)}</strong>
+                       </div>
+                       <div class="row">
+                         <span class="pill ${dr.passed ? "green" : "amber"}">${dr.scorePct}%</span>
+                         <span class="muted small tabular">${esc(shortTime(dr.createdAt))}</span>
+                       </div>
+                     </div>
+                   `).join("")}
+                 </div>`
+              : `<div class="muted small" style="margin-bottom:14px;">No Learn Studio drills yet.</div>`
+          }
+
+          <h4 class="section-title" style="margin:0 0 8px;">Mistake Clinic Items (${(d.mistakes || []).length})</h4>
+          ${
+            (d.mistakes || []).length
+              ? `<div>
+                   ${d.mistakes.slice(0, 12).map((m) => `
+                     <div class="list-row-col">
+                       <div class="row-between">
+                         <div>
+                           <span class="pill ${m.status === "open" ? "red" : "green"}">${esc(m.status)}</span>
+                           <span class="pill neutral" style="margin-left:4px;">${esc(m.subtest.toUpperCase())}</span>
+                           <strong class="small" style="margin-left:6px;">${esc(m.mistakeType.replace(/_/g, " "))}</strong>
+                         </div>
+                         <span class="muted small tabular">${m.timesSeen}x</span>
+                       </div>
+                       <div class="small">${esc(m.prompt)}</div>
+                     </div>
+                   `).join("")}
+                 </div>`
+              : `<div class="muted small">No mistakes logged for this learner.</div>`
+          }
+        `;
+      } catch (err) {
+        bodyEl.innerHTML = `<div class="alert alert-red">${esc(err.message)}</div>`;
+      }
+    }
+
+    document.getElementById("inspect-lookup-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = document.getElementById("inspect-learner-input").value.trim();
+      if (val) inspectStudent(val);
+    });
 
     document.getElementById("btn-refresh").addEventListener("click", load);
     document.getElementById("btn-export").addEventListener("click", () => {

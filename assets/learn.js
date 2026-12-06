@@ -264,8 +264,28 @@ export function playClinicalAudio({ api, trackId, text, dialogue, rate = 1.0, on
   };
 }
 
+function pickSupportedAudioMime() {
+  if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
+    return "";
+  }
+  const candidates = [
+    "audio/webm;codecs=opus",
+    "audio/webm",
+    "audio/mp4;codecs=mp4a.40.2",
+    "audio/mp4",
+    "audio/aac"
+  ];
+  for (const m of candidates) {
+    try {
+      if (MediaRecorder.isTypeSupported(m)) return m;
+    } catch { /* ignore */ }
+  }
+  return "";
+}
+
 /**
- * Reusable Tactile Voice Capture controller (Mic Orb + Web Audio VU Meter + Live Timer + Cancel).
+ * Reusable Tactile Voice Capture controller (Mic Orb + Web Audio VU Meter + Live Timer + Cancel +
+ * iOS Safari audio/mp4 MIME probing + mobile permission recovery UI + optional VAD silence auto-stop).
  * Shared across Pronunciation, Jargon Translator, and Live Speaking Consultation.
  */
 export function createVoiceCapture({
@@ -276,9 +296,14 @@ export function createVoiceCapture({
   vuBarsEl,
   timerEl,
   cancelBtnEl,
+  recoveryHostEl,
+  fallbackInputEl,
   idleLabel = "Tap to Speak",
   recordingLabel = "Stop & Transcribe",
   idleSub = "Private · transcribed in memory, never saved",
+  autoStopOnSilence = false,
+  silenceMs = 2300,
+  minSpeechMs = 850,
   onStart,
   onAudioReady,
   onCancel,
@@ -292,6 +317,45 @@ export function createVoiceCapture({
   let recordingCanceled = false;
   let chunks = [];
   let startedAt = 0;
+  let vadEnabled = Boolean(autoStopOnSilence);
+
+  const clearRecovery = () => {
+    if (recoveryHostEl) recoveryHostEl.innerHTML = "";
+  };
+
+  const renderMicRecovery = (errName) => {
+    let headline = "Microphone access is blocked";
+    let tip = "Tap the lock/Aa icon in your browser address bar, set Microphone to Allow, then tap Retry Mic.";
+    if (errName === "NotFoundError" || errName === "DevicesNotFoundError") {
+      headline = "No microphone detected";
+      tip = "Connect a headset or built-in mic, or type your clinical response below.";
+    } else if (errName === "NotReadableError") {
+      headline = "Microphone is busy in another app";
+      tip = "Close any active call or voice recorder app and tap Retry Mic.";
+    } else if (errName === "Unsupported") {
+      headline = "Voice recording is not supported in this browser";
+      tip = "Use Chrome or Safari for voice drills, or type your response directly below.";
+    }
+    if (!recoveryHostEl) return;
+    recoveryHostEl.innerHTML = `
+      <div class="mic-recovery-box" role="alert">
+        <div style="font-weight:700; margin-bottom:4px;">${esc(headline)}</div>
+        <div style="margin-bottom:8px;">${esc(tip)}</div>
+        <div class="row">
+          ${errName !== "Unsupported" ? `<button type="button" class="btn btn-primary btn-sm" data-mic-retry>Retry Mic</button>` : ""}
+          ${fallbackInputEl ? `<button type="button" class="btn btn-outline btn-sm" data-mic-type>Type Instead</button>` : ""}
+        </div>
+      </div>
+    `;
+    recoveryHostEl.querySelector("[data-mic-retry]")?.addEventListener("click", () => {
+      clearRecovery();
+      start();
+    });
+    recoveryHostEl.querySelector("[data-mic-type]")?.addEventListener("click", () => {
+      clearRecovery();
+      fallbackInputEl?.focus();
+    });
+  };
 
   const setIdleUI = (customSub) => {
     if (buttonEl) {
@@ -335,7 +399,6 @@ export function createVoiceCapture({
     }, 250);
 
     const bars = vuBarsEl ? [...vuBarsEl.querySelectorAll(".vu-bar")] : [];
-    if (!bars.length) return;
     try {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       if (!Ctx) throw new Error("no AudioContext");
@@ -345,13 +408,35 @@ export function createVoiceCapture({
       analyser.fftSize = 64;
       src.connect(analyser);
       const data = new Uint8Array(analyser.frequencyBinCount);
+      let heardSpeech = false;
+      let speechStartAt = 0;
+      let lastLoudAt = Date.now();
+
       const tick = () => {
         if (!mediaRecorder || mediaRecorder.state !== "recording") return;
         analyser.getByteFrequencyData(data);
+        let energy = 0;
+        for (let i = 0; i < data.length; i += 1) energy += data[i];
+        const avg = data.length ? energy / data.length : 0;
+
         for (let i = 0; i < bars.length; i += 1) {
           const sample = data[i * 2 + 1] ?? data[i] ?? 0;
           const h = Math.max(4, Math.min(20, Math.round(4 + (sample / 255) * 16)));
           bars[i].style.height = `${h}px`;
+        }
+
+        if (vadEnabled) {
+          const nowTs = Date.now();
+          if (avg >= 18) {
+            if (!heardSpeech) {
+              heardSpeech = true;
+              speechStartAt = nowTs;
+            }
+            lastLoudAt = nowTs;
+          } else if (heardSpeech && nowTs - speechStartAt >= minSpeechMs && nowTs - lastLoudAt >= silenceMs) {
+            stop(false);
+            return;
+          }
         }
         rafId = requestAnimationFrame(tick);
       };
@@ -381,9 +466,11 @@ export function createVoiceCapture({
   };
 
   const start = async () => {
+    clearRecovery();
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      const msg = "Microphone not available in this browser — type your response below.";
+      const msg = "Voice recording unavailable — type your response below.";
       setIdleUI(msg);
+      renderMicRecovery("Unsupported");
       if (onError) onError(msg);
       return;
     }
@@ -392,7 +479,8 @@ export function createVoiceCapture({
       activeStream = stream;
       chunks = [];
       recordingCanceled = false;
-      const recorder = new MediaRecorder(stream);
+      const chosenMime = pickSupportedAudioMime();
+      const recorder = chosenMime ? new MediaRecorder(stream, { mimeType: chosenMime }) : new MediaRecorder(stream);
       mediaRecorder = recorder;
 
       recorder.ondataavailable = (ev) => {
@@ -408,13 +496,14 @@ export function createVoiceCapture({
           setIdleUI(idleSub);
           return;
         }
-        const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+        const finalMime = recorder.mimeType || chosenMime || "audio/webm";
+        const blob = new Blob(chunks, { type: finalMime });
         const reader = new FileReader();
         reader.onloadend = () => {
           if (recordingCanceled) return;
           const b64 = String(reader.result || "").split(",")[1] || "";
           setIdleUI("Transcribing in memory…");
-          if (onAudioReady) onAudioReady({ audioBase64: b64, mime: blob.type || "audio/webm" });
+          if (onAudioReady) onAudioReady({ audioBase64: b64, mime: finalMime, blob });
         };
         reader.readAsDataURL(blob);
       };
@@ -427,13 +516,15 @@ export function createVoiceCapture({
         buttonEl.innerHTML = SVG_ICONS.stop;
       }
       if (labelEl) labelEl.textContent = recordingLabel;
-      if (subEl) subEl.textContent = "Listening — speak clearly, then tap stop";
+      if (subEl) subEl.textContent = vadEnabled ? "Hands-free listening — pause when finished" : "Listening — speak clearly, then tap stop";
       if (liveStripEl) liveStripEl.classList.add("active");
       startMeters(stream);
       if (onStart) onStart();
-    } catch {
-      const msg = "Microphone access blocked — type your response below instead.";
+    } catch (err) {
+      const errName = err && typeof err === "object" && "name" in err ? String(err.name) : "NotAllowedError";
+      const msg = "Microphone unavailable — see recovery tips or type below.";
       setIdleUI(msg);
+      renderMicRecovery(errName);
       if (onError) onError(msg);
     }
   };
@@ -450,10 +541,17 @@ export function createVoiceCapture({
   cancelBtnEl?.addEventListener("click", () => stop(true));
 
   return {
+    start,
     toggle,
     stop: () => stop(false),
     cancel: () => stop(true),
-    dispose: () => stop(true),
+    dispose: () => {
+      clearRecovery();
+      stop(true);
+    },
+    setAutoStopOnSilence: (enabled) => {
+      vadEnabled = Boolean(enabled);
+    },
     setSubText: (txt) => {
       if (subEl) subEl.textContent = txt;
     },
@@ -539,6 +637,19 @@ export function createLearnStudio({ api, onDataChanged }) {
   let dictationSpeed = 1.0;
   let activeSpeech = null;
   let activeVoiceCapture = null;
+  let lastSelfAudioUrl = null;
+  let selfAudioEl = null;
+
+  function revokeSelfAudio() {
+    if (selfAudioEl) {
+      try { selfAudioEl.pause(); } catch { /* ignore */ }
+      selfAudioEl = null;
+    }
+    if (lastSelfAudioUrl) {
+      try { URL.revokeObjectURL(lastSelfAudioUrl); } catch { /* ignore */ }
+      lastSelfAudioUrl = null;
+    }
+  }
 
   function stopActiveMedia() {
     if (activeSpeech) {
@@ -549,6 +660,7 @@ export function createLearnStudio({ api, onDataChanged }) {
       activeVoiceCapture.dispose();
       activeVoiceCapture = null;
     }
+    revokeSelfAudio();
   }
 
   const workspace = () => document.getElementById("learn-workspace");
@@ -666,7 +778,9 @@ export function createLearnStudio({ api, onDataChanged }) {
               <span class="rec-timer" id="pron-rec-timer">00:00</span>
               <button type="button" class="btn btn-outline btn-sm" id="pron-rec-cancel" style="min-height:30px;padding:0 10px;">Cancel</button>
             </div>
+            <div id="pron-self-replay-wrap"></div>
           </div>
+          <div id="pron-mic-recovery"></div>
           <div class="muted small" style="margin-top:12px;"><strong>Clinical tip:</strong> ${esc(d.clinicalTip)}</div>
         </div>
 
@@ -747,6 +861,39 @@ export function createLearnStudio({ api, onDataChanged }) {
     const resBox = root.querySelector("#pron-result");
     const checkBtn = root.querySelector("#pron-check-btn");
     const inputEl = root.querySelector("#pron-input");
+    const selfReplayWrap = root.querySelector("#pron-self-replay-wrap");
+
+    const mountSelfReplay = (blob) => {
+      if (!blob || !selfReplayWrap) return;
+      revokeSelfAudio();
+      lastSelfAudioUrl = URL.createObjectURL(blob);
+      selfReplayWrap.innerHTML = `
+        <button type="button" class="replay-self-bar" id="pron-replay-self-btn" title="In-memory playback only — never saved to disk">
+          ${SVG_ICONS.volume}
+          <span>Replay Yourself</span>
+        </button>
+      `;
+      const btn = selfReplayWrap.querySelector("#pron-replay-self-btn");
+      btn?.addEventListener("click", () => {
+        if (!lastSelfAudioUrl) return;
+        if (activeSpeech) activeSpeech.stop();
+        if (selfAudioEl) {
+          selfAudioEl.pause();
+          selfAudioEl = null;
+        }
+        selfAudioEl = new Audio(lastSelfAudioUrl);
+        btn.querySelector("span").textContent = "Playing You…";
+        selfAudioEl.onended = () => {
+          const sp = btn.querySelector("span");
+          if (sp) sp.textContent = "Replay Yourself";
+        };
+        selfAudioEl.onerror = () => {
+          const sp = btn.querySelector("span");
+          if (sp) sp.textContent = "Replay Yourself";
+        };
+        selfAudioEl.play().catch(() => {});
+      });
+    };
 
     activeVoiceCapture = createVoiceCapture({
       buttonEl: root.querySelector("#pron-mic-btn"),
@@ -756,12 +903,16 @@ export function createLearnStudio({ api, onDataChanged }) {
       vuBarsEl: root.querySelector("#pron-live-strip .vu-bars"),
       timerEl: root.querySelector("#pron-rec-timer"),
       cancelBtnEl: root.querySelector("#pron-rec-cancel"),
+      recoveryHostEl: root.querySelector("#pron-mic-recovery"),
+      fallbackInputEl: inputEl,
       idleLabel: "Tap to Speak",
       recordingLabel: "Stop & Analyze",
       onStart: () => {
         if (activeSpeech) activeSpeech.stop();
+        if (selfAudioEl) selfAudioEl.pause();
       },
-      onAudioReady: async ({ audioBase64, mime }) => {
+      onAudioReady: async ({ audioBase64, mime, blob }) => {
+        mountSelfReplay(blob);
         setBtnBusy(checkBtn, true, "Analyzing voice…");
         try {
           const res = await api("/api/v1/learn/pronunciation/check", {
@@ -769,8 +920,8 @@ export function createLearnStudio({ api, onDataChanged }) {
             body: { drillId: d.id, audioBase64, mime }
           });
           if (inputEl) inputEl.value = res.transcript;
-          activeVoiceCapture?.setSubText("Transcribed safely · never saved on disk");
-          renderPronResult(resBox, res);
+          activeVoiceCapture?.setSubText("Transcribed safely · in-memory replay ready");
+          renderPronResult(resBox, res, d);
           await afterDrill();
         } catch (err) {
           activeVoiceCapture?.setSubText(err.message);
@@ -793,7 +944,7 @@ export function createLearnStudio({ api, onDataChanged }) {
           method: "POST",
           body: { drillId: d.id, transcript }
         });
-        renderPronResult(resBox, res);
+        renderPronResult(resBox, res, d);
         await afterDrill();
       } catch (err) {
         resBox.innerHTML = `<div class="alert alert-red">${esc(err.message)}</div>`;
@@ -811,7 +962,27 @@ export function createLearnStudio({ api, onDataChanged }) {
     });
   }
 
-  function renderPronResult(el, res) {
+  function renderWordDiffHtml(targetSentence, spokenTranscript) {
+    if (!targetSentence || !spokenTranscript) return "";
+    const norm = (w) => String(w).toLowerCase().replace(/[^a-z0-9]/g, "");
+    const spokenSet = new Set(spokenTranscript.split(/\s+/).map(norm).filter(Boolean));
+    const targetWords = targetSentence.split(/\s+/).filter(Boolean);
+    if (!targetWords.length) return "";
+    const chips = targetWords.map((w) => {
+      const clean = norm(w);
+      const hit = !clean || spokenSet.has(clean);
+      return `<span class="diff-word ${hit ? "ok" : "miss"}" title="${hit ? "Heard clearly" : "Missed or unclear"}">${esc(w)}</span>`;
+    });
+    return `
+      <div style="margin-top:8px;">
+        <div class="meta-eyebrow" style="margin-bottom:4px;">Word-by-Word Clarity Map (Green = Clear · Red = Repeat)</div>
+        <div class="word-diff-box">${chips.join("")}</div>
+      </div>
+    `;
+  }
+
+  function renderPronResult(el, res, drill) {
+    const diffHtml = drill?.targetSentence ? renderWordDiffHtml(drill.targetSentence, res.transcript) : "";
     el.innerHTML = `
       <div class="alert ${res.passed ? "alert-green" : "alert-amber"}">
         <div class="row-between" style="margin-bottom:5px;">
@@ -821,6 +992,7 @@ export function createLearnStudio({ api, onDataChanged }) {
         <div>${esc(res.feedback)}</div>
         ${res.missingTerms?.length ? `<div class="small" style="margin-top:6px;"><strong>Focus on:</strong> ${esc(res.missingTerms.join(", "))}</div>` : ""}
       </div>
+      ${diffHtml}
       <div class="coach-card">
         <div class="coach-card-head">AI Clinical Coach</div>
         <div class="small">${esc(res.aiCoachTip || res.feedback)}</div>
@@ -1363,6 +1535,7 @@ export function createLearnStudio({ api, onDataChanged }) {
               <button type="button" class="btn btn-outline btn-sm" id="tr-rec-cancel" style="min-height:30px;padding:0 10px;">Cancel</button>
             </div>
           </div>
+          <div id="tr-mic-recovery"></div>
         </div>
 
         <div class="field">
@@ -1435,6 +1608,8 @@ export function createLearnStudio({ api, onDataChanged }) {
       vuBarsEl: root.querySelector("#tr-live-strip .vu-bars"),
       timerEl: root.querySelector("#tr-rec-timer"),
       cancelBtnEl: root.querySelector("#tr-rec-cancel"),
+      recoveryHostEl: root.querySelector("#tr-mic-recovery"),
+      fallbackInputEl: inp,
       idleLabel: "Speak to Patient",
       recordingLabel: "Stop & Transcribe",
       idleSub: "Practice aloud or type below",
@@ -1745,5 +1920,72 @@ export function createLearnStudio({ api, onDataChanged }) {
     if (onDataChanged) await onDataChanged();
   }
 
-  return { init, refresh, setTrainer };
+  function openSkill(nodeOrSpec) {
+    const node = typeof nodeOrSpec === "string" ? nodeOrSpec : String(nodeOrSpec?.node ?? "");
+    if (!catalog) {
+      setTrainer("pronunciation");
+      return;
+    }
+    if (node === "writing-purpose") {
+      writingCraftMode = "purpose";
+      setTrainer("writing-craft");
+      return;
+    }
+    if (node === "writing-case-note-selection" || node === "writing-conciseness") {
+      writingCraftMode = "triage";
+      setTrainer("writing-craft");
+      return;
+    }
+    if (node === "writing-clinical-tone") {
+      writingCraftMode = "register";
+      setTrainer("writing-craft");
+      return;
+    }
+    if (node === "speaking-jargon" || node === "unexplained_jargon") {
+      setTrainer("translation");
+      return;
+    }
+    if (node === "speaking-relationship-empathy") {
+      const idx = catalog.pronunciationDrills.findIndex((p) => p.kind === "empathy_opener");
+      if (idx >= 0) selectedIdx.pronunciation = idx;
+      setTrainer("pronunciation");
+      return;
+    }
+    if (node.startsWith("speaking-")) {
+      const idx = catalog.pronunciationDrills.findIndex((p) => p.kind === "medical_stress");
+      if (idx >= 0) selectedIdx.pronunciation = idx;
+      setTrainer("pronunciation");
+      return;
+    }
+    if (node === "reading-part-a-scanning") {
+      const idx = catalog.conceptLessons.findIndex((l) => l.subtest === "reading");
+      if (idx >= 0) selectedIdx.lessons = idx;
+      setTrainer("lessons");
+      return;
+    }
+    if (node === "reading-part-b-workplace-gist" || node === "reading-part-c-inference") {
+      const targetPart = node.includes("part-b") ? "B" : "C";
+      const idx = catalog.readingTrapDrills.findIndex((t) => t.part === targetPart);
+      if (idx >= 0) selectedIdx.readingTraps = idx;
+      setTrainer("reading-traps");
+      return;
+    }
+    if (node === "listening-part-a-consultation-notes") {
+      setTrainer("dictation");
+      return;
+    }
+    if (node.startsWith("listening-")) {
+      const idx = catalog.conceptLessons.findIndex((l) => l.subtest === "listening");
+      if (idx >= 0) selectedIdx.lessons = idx;
+      setTrainer("lessons");
+      return;
+    }
+    if (node === "mistakes") {
+      setTrainer("mistakes");
+      return;
+    }
+    setTrainer("pronunciation");
+  }
+
+  return { init, refresh, setTrainer, openSkill };
 }

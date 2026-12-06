@@ -14,7 +14,7 @@ import {
   playClinicalAudio,
   speakText,
   SVG_ICONS
-} from "./learn.js?v=20261205-studio2b";
+} from "./learn.js?v=20261206-studio2c";
 
 function formatClock(sec) {
   const s = Math.max(0, Math.floor(sec));
@@ -76,10 +76,114 @@ function renderVuBarsHtml() {
   return `<div class="vu-bars" aria-hidden="true">${Array.from({ length: 7 }, () => `<span class="vu-bar"></span>`).join("")}</div>`;
 }
 
-export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
+const BACKUP_PREFIX = "syfour_oet_backup_";
+
+function readLocalBackup(sessionId) {
+  try {
+    const raw = localStorage.getItem(`${BACKUP_PREFIX}${sessionId}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveLocalBackup(sessionId, payload) {
+  try {
+    localStorage.setItem(`${BACKUP_PREFIX}${sessionId}`, JSON.stringify({ updatedAt: Date.now(), ...payload }));
+  } catch { /* ignore quota / private mode */ }
+}
+
+function clearLocalBackup(sessionId) {
+  try {
+    localStorage.removeItem(`${BACKUP_PREFIX}${sessionId}`);
+  } catch { /* ignore */ }
+}
+
+function countNonEmptyValues(obj) {
+  return Object.values(obj ?? {}).filter((v) => String(v ?? "").trim().length > 0).length;
+}
+
+function renderRecoveryBanner(hostEl, detailText, onRestore, onDismiss) {
+  if (!hostEl) return;
+  hostEl.innerHTML = `
+    <div class="recovery-banner" role="status">
+      <div>
+        <strong>Unsaved offline work found on this device</strong>
+        <div class="muted small">${esc(detailText)}</div>
+      </div>
+      <div class="row">
+        <button type="button" class="btn btn-amber btn-sm" id="rec-restore-btn">Restore Local Draft</button>
+        <button type="button" class="btn btn-outline btn-sm" id="rec-dismiss-btn">Dismiss</button>
+      </div>
+    </div>
+  `;
+  hostEl.querySelector("#rec-restore-btn")?.addEventListener("click", () => {
+    hostEl.innerHTML = "";
+    onRestore();
+  });
+  hostEl.querySelector("#rec-dismiss-btn")?.addEventListener("click", () => {
+    hostEl.innerHTML = "";
+    if (onDismiss) onDismiss();
+  });
+}
+
+function resolveWeakestSkill(subtest, report) {
+  const fromServer = report?.nextPractice?.skills?.[0];
+  if (fromServer && fromServer.node) {
+    return { node: fromServer.node, label: fromServer.label || "Weakest Skill" };
+  }
+  if (subtest === "reading") {
+    const partA = report?.byPart?.A;
+    const partB = report?.byPart?.B;
+    const partC = report?.byPart?.C;
+    const accA = partA?.total ? partA.correct / partA.total : 1;
+    const accBC = ((partB?.total ?? 0) + (partC?.total ?? 0))
+      ? ((partB?.correct ?? 0) + (partC?.correct ?? 0)) / ((partB?.total ?? 0) + (partC?.total ?? 0))
+      : 1;
+    if (accA < accBC) return { node: "reading-part-a-scanning", label: "Reading Part A Scanning" };
+    return { node: "reading-part-bc-inference", label: "Reading Distractor Traps" };
+  }
+  if (subtest === "listening") {
+    const partA = report?.byPart?.A;
+    const accA = partA?.total ? partA.correct / partA.total : 1;
+    return accA < 0.75
+      ? { node: "listening-part-a-notes", label: "Listening Part A Dictation" }
+      : { node: "listening-part-bc-gist", label: "Listening Clinical Dictation" };
+  }
+  if (subtest === "writing") {
+    if (report?.missingSafetyFacts?.length) {
+      return { node: "writing-case-note-selection", label: "Case-Note Triage" };
+    }
+    const criteria = Array.isArray(report?.criteria) ? report.criteria : [];
+    const sorted = [...criteria].sort((a, b) => (a.marks / Math.max(1, a.fullMarks)) - (b.marks / Math.max(1, b.fullMarks)));
+    const low = sorted[0]?.id || sorted[0]?.label?.toLowerCase() || "";
+    if (low.includes("purpose")) return { node: "writing-purpose-clarity", label: "Opening Purpose" };
+    if (low.includes("content") || low.includes("concise")) return { node: "writing-case-note-selection", label: "Case-Note Triage" };
+    return { node: "writing-register-grammar", label: "Register & Tone" };
+  }
+  const criteria = Array.isArray(report?.criteria)
+    ? report.criteria
+    : Array.isArray(report?.roleplayReports?.[0]?.criteria)
+      ? report.roleplayReports[0].criteria
+      : [];
+  const sorted = [...criteria].sort((a, b) => (a.marks / Math.max(1, a.fullMarks)) - (b.marks / Math.max(1, b.fullMarks)));
+  const low = `${sorted[0]?.id ?? ""} ${sorted[0]?.label ?? ""}`.toLowerCase();
+  if (low.includes("intelligib") || low.includes("fluency") || low.includes("pronun")) {
+    return { node: "speaking-intelligibility-stress", label: "Word Stress & Clarity" };
+  }
+  if (low.includes("giving") || low.includes("appropriateness") || low.includes("jargon")) {
+    return { node: "speaking-jargon-translation", label: "Jargon → Layperson" };
+  }
+  return { node: "speaking-empathy-relationship", label: "Empathy Openers" };
+}
+
+export function createExamCenter({ api, getProfession, onDataChanged, onOpenMistakeClinic, onDrillSkill }) {
   let catalog = null;
   let selectedMode = "full"; // "full" | "quick"
+  let profFilter = "nursing"; // "nursing" | "medicine" | "all"
+  let userPinnedAll = false;
   let timerHandle = null;
+  let autoSaveHandle = null;
   let activeSpeech = null;
   let activeAudioEl = null;
   let activeVoiceCapture = null;
@@ -100,6 +204,10 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
       clearInterval(timerHandle);
       timerHandle = null;
     }
+    if (autoSaveHandle) {
+      clearInterval(autoSaveHandle);
+      autoSaveHandle = null;
+    }
     if (activeSpeech) {
       activeSpeech.stop();
       activeSpeech = null;
@@ -113,32 +221,58 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
     stopActiveRecording();
   }
 
-  function playPatientVoice(patientAudio, fallbackText, onPlayingChange) {
+  function startSilentAutoSave(callback) {
+    if (autoSaveHandle) clearInterval(autoSaveHandle);
+    autoSaveHandle = setInterval(() => {
+      Promise.resolve()
+        .then(() => callback())
+        .catch(() => {});
+    }, 30_000);
+  }
+
+  function playPatientVoice(patientAudio, fallbackText, opts = {}) {
+    const callbacks = typeof opts === "function" ? { onPlayingChange: opts } : opts;
+    const { onPlayingChange, onEnded, onAutoplayBlocked } = callbacks;
     if (activeAudioEl) {
       try { activeAudioEl.pause(); } catch { /* ignore */ }
       activeAudioEl = null;
     }
+    let endedFired = false;
+    const fireEnded = () => {
+      if (endedFired) return;
+      endedFired = true;
+      onPlayingChange?.(false);
+      onEnded?.();
+    };
     const notify = (isPlaying) => {
-      if (onPlayingChange) onPlayingChange(isPlaying);
+      onPlayingChange?.(isPlaying);
     };
     if (patientAudio && patientAudio.audioBase64) {
       try {
         const mime = patientAudio.mime || "audio/wav";
         const audio = new Audio(`data:${mime};base64,${patientAudio.audioBase64}`);
         activeAudioEl = audio;
-        audio.onended = () => notify(false);
+        audio.onended = () => fireEnded();
         audio.onpause = () => notify(false);
-        audio.onerror = () => notify(false);
-        notify(true);
-        audio.play().catch(() => {
+        audio.onerror = () => {
           notify(true);
-          speakText(fallbackText, 0.96, () => notify(false));
+          speakText(fallbackText, 0.96, () => fireEnded());
+        };
+        notify(true);
+        audio.play().catch((err) => {
+          if (err && err.name === "NotAllowedError") {
+            notify(false);
+            onAutoplayBlocked?.();
+            return;
+          }
+          notify(true);
+          speakText(fallbackText, 0.96, () => fireEnded());
         });
         return;
       } catch { /* fall through to browser TTS */ }
     }
     notify(true);
-    speakText(fallbackText, 0.96, () => notify(false));
+    speakText(fallbackText, 0.96, () => fireEnded());
   }
 
   function renderRunnerError(title, message, onRetry) {
@@ -175,7 +309,40 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
     exitRunner();
   }
 
+  function updateProfFilterUI() {
+    document.querySelectorAll("#exam-prof-filter [data-prof-filter]").forEach((btn) => {
+      const active = btn.dataset.profFilter === profFilter;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", String(active));
+    });
+  }
+
+  function syncProfession(prof) {
+    if (userPinnedAll) return;
+    if (prof === "nursing" || prof === "medicine") {
+      profFilter = prof;
+      updateProfFilterUI();
+      if (catalog) renderLauncher();
+    }
+  }
+
   async function init() {
+    const initialProf = typeof getProfession === "function" ? getProfession() : "nursing";
+    if (initialProf === "nursing" || initialProf === "medicine") {
+      profFilter = initialProf;
+    }
+    updateProfFilterUI();
+    document.querySelectorAll("#exam-prof-filter [data-prof-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const next = btn.dataset.profFilter;
+        if (next === "nursing" || next === "medicine" || next === "all") {
+          profFilter = next;
+          userPinnedAll = next === "all";
+          updateProfFilterUI();
+          renderLauncher();
+        }
+      });
+    });
     document.getElementById("mode-btn-full")?.addEventListener("click", () => setMode("full"));
     document.getElementById("mode-btn-quick")?.addEventListener("click", () => setMode("quick"));
     catalog = await api("/api/v1/exams/catalog");
@@ -197,6 +364,15 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
       .map((sub) => catalog.specs.find((s) => s.subtest === sub && s.mode === selectedMode))
       .filter(Boolean);
 
+    const filterByProf = (list) => {
+      if (profFilter === "all") return list;
+      const matched = list.filter((c) => c.profession === profFilter);
+      return matched.length ? matched : list;
+    };
+    const writingCases = filterByProf(catalog.writingCases ?? []);
+    const roleplayCards = filterByProf(catalog.roleplayCards ?? []);
+    const profLabel = profFilter === "all" ? "All tracks" : capitalize(profFilter);
+
     grid.innerHTML = specs
       .map((sp) => {
         let pickerHtml = "";
@@ -204,7 +380,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
           const packs = catalog.readingExams[selectedMode] ?? [];
           pickerHtml = `
             <div class="field" style="margin-top:10px; margin-bottom:0;">
-              <label for="pick-reading-pack">Exam Pack</label>
+              <label for="pick-reading-pack">Exam Pack (${packs.length} shared packs)</label>
               <select id="pick-reading-pack">
                 ${packs.map((p) => `<option value="${esc(p.baseId ?? p.id)}">${esc(p.title)}</option>`).join("")}
               </select>
@@ -214,7 +390,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
           const packs = catalog.listeningExams[selectedMode] ?? [];
           pickerHtml = `
             <div class="field" style="margin-top:10px; margin-bottom:0;">
-              <label for="pick-listening-pack">Exam Pack</label>
+              <label for="pick-listening-pack">Exam Pack (${packs.length} shared packs)</label>
               <select id="pick-listening-pack">
                 ${packs.map((p) => `<option value="${esc(p.baseId ?? p.id)}">${esc(p.title)}</option>`).join("")}
               </select>
@@ -223,18 +399,18 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
         } else if (sp.subtest === "writing") {
           pickerHtml = `
             <div class="field" style="margin-top:10px; margin-bottom:0;">
-              <label for="pick-writing-case">Clinical Case Notes (${catalog.writingCases.length} cases)</label>
+              <label for="pick-writing-case">Clinical Case Notes (${writingCases.length} · ${esc(profLabel)})</label>
               <select id="pick-writing-case">
-                ${catalog.writingCases.map((c) => `<option value="${esc(c.id)}">[${c.profession.toUpperCase()}] ${esc(c.title)}</option>`).join("")}
+                ${writingCases.map((c) => `<option value="${esc(c.id)}">[${c.profession.toUpperCase()}] ${esc(c.title)}</option>`).join("")}
               </select>
             </div>
           `;
         } else if (sp.subtest === "speaking") {
           pickerHtml = `
             <div class="field" style="margin-top:10px; margin-bottom:0;">
-              <label for="pick-speaking-card">${selectedMode === "full" ? "Roleplay 1 (Roleplay 2 follows automatically)" : "Roleplay Scenario"}</label>
+              <label for="pick-speaking-card">${selectedMode === "full" ? `Roleplay 1 (${roleplayCards.length} · ${esc(profLabel)} · RP 2 auto-paired)` : `Roleplay Scenario (${roleplayCards.length} · ${esc(profLabel)})`}</label>
               <select id="pick-speaking-card">
-                ${catalog.roleplayCards.map((c) => `<option value="${esc(c.id)}">[${c.profession.toUpperCase()}] ${esc(c.title)}</option>`).join("")}
+                ${roleplayCards.map((c) => `<option value="${esc(c.id)}">[${c.profession.toUpperCase()}] ${esc(c.title)}</option>`).join("")}
               </select>
             </div>
           `;
@@ -369,6 +545,9 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
     let phaseIdx = Math.max(0, spec.phases.findIndex((p) => p.id === session.currentPhase));
     let initialRemaining = typeof data.remainingPhaseSeconds === "number" ? data.remainingPhaseSeconds : null;
     let activePartATextIdx = 0;
+    let checkedBackup = false;
+
+    const persistLocal = () => saveLocalBackup(session.id, { subtest: "reading", answers });
 
     const renderReadingPhase = () => {
       const phase = spec.phases[phaseIdx];
@@ -445,6 +624,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
               <h3 class="section-title" style="margin:0;">${isPartA ? `Part A (${qs.length} Qs)` : `Parts B &amp; C (${qs.length} Qs)`}</h3>
               <span class="pill neutral" id="rd-answered-count">0/${qs.length} answered</span>
             </div>
+            <div id="rd-recovery-host"></div>
             <div>
               ${qs.map((q, idx) => {
                 const isCompact4 =
@@ -497,6 +677,25 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
       };
       updateCount();
 
+      if (!checkedBackup) {
+        checkedBackup = true;
+        const local = readLocalBackup(session.id);
+        if (local?.answers && countNonEmptyValues(local.answers) > countNonEmptyValues(answers)) {
+          const extra = countNonEmptyValues(local.answers);
+          renderRecoveryBanner(
+            document.getElementById("rd-recovery-host"),
+            `Found ${extra} saved answer(s) locally from an interrupted session.`,
+            () => {
+              Object.assign(answers, local.answers);
+              initialRemaining = currentRemainingSec;
+              renderReadingPhase();
+              window.showOetToast?.("Restored offline Reading answers.");
+            },
+            () => clearLocalBackup(session.id)
+          );
+        }
+      }
+
       runner().querySelectorAll("[data-text-tab]").forEach((btn) => {
         btn.addEventListener("click", () => {
           activePartATextIdx = Number(btn.dataset.textTab);
@@ -516,12 +715,14 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
           btn.parentElement.querySelectorAll(".choice-btn").forEach((b) => b.classList.remove("selected"));
           btn.classList.add("selected");
           updateCount();
+          persistLocal();
         });
       });
       runner().querySelectorAll("[data-qinput]").forEach((inp) => {
         inp.addEventListener("input", () => {
           answers[inp.dataset.qinput] = inp.value;
           updateCount();
+          persistLocal();
         });
       });
 
@@ -529,6 +730,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
 
       const advanceToPartBC = async () => {
         clearActiveTimers();
+        persistLocal();
         try {
           await api(`/api/v1/exams/${session.id}/checkpoint`, {
             method: "POST",
@@ -544,12 +746,14 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
       const saveAndPause = async () => {
         activePauseFn = null;
         clearActiveTimers();
+        persistLocal();
         try {
           await api(`/api/v1/exams/${session.id}/checkpoint`, {
             method: "POST",
             body: { nextPhase: phase.id, answers, remainingSeconds: currentRemainingSec }
           });
-        } catch { /* ignore */ }
+          clearLocalBackup(session.id);
+        } catch { /* keep local backup if offline */ }
         exitRunner();
         window.showOetToast?.("Reading exam saved — resume anytime from Study Hub.");
         if (onDataChanged) await onDataChanged();
@@ -565,15 +769,40 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
             method: "POST",
             body: { answers }
           });
-          renderObjectiveReport(res, spec.label);
+          clearLocalBackup(session.id);
+          renderObjectiveReport(res, spec.label, "reading");
           if (onDataChanged) await onDataChanged();
         } catch (err) {
           renderRunnerError("Reading Submission Failed", err.message || "Please check your connection and retry.", submitReading);
         }
       };
 
-      document.getElementById("rd-lock-next")?.addEventListener("click", advanceToPartBC);
-      document.getElementById("rd-submit-btn")?.addEventListener("click", submitReading);
+      document.getElementById("rd-lock-next")?.addEventListener("click", async () => {
+        const unanswered = qs.filter((q) => !(answers[q.id] ?? "").trim()).length;
+        const ok = await window.showOetConfirm?.({
+          title: "Lock Part A Permanently?",
+          body: unanswered > 0
+            ? `${unanswered} of ${qs.length} Part A questions are still unanswered. Like the real OET exam, you cannot return to Part A once locked.`
+            : `All ${qs.length} Part A questions are answered. Lock Part A now and move on to Parts B & C?`,
+          confirmText: "Lock Part A & Continue",
+          cancelText: "Keep Working",
+          tone: "amber"
+        });
+        if (ok !== false) advanceToPartBC();
+      });
+      document.getElementById("rd-submit-btn")?.addEventListener("click", async () => {
+        const unanswered = qs.filter((q) => !(answers[q.id] ?? "").trim()).length;
+        const ok = await window.showOetConfirm?.({
+          title: "Submit Reading Exam?",
+          body: unanswered > 0
+            ? `${unanswered} of ${qs.length} Parts B & C questions are still unanswered. Submit your Reading exam for official 0–500 scoring anyway?`
+            : `Submit all ${exam.questions.length} Reading answers for official 0–500 scoring?`,
+          confirmText: "Submit Reading",
+          cancelText: "Review Answers",
+          tone: "primary"
+        });
+        if (ok !== false) submitReading();
+      });
       document.getElementById("rd-pause-btn")?.addEventListener("click", saveAndPause);
 
       startPhaseCountdown(
@@ -591,6 +820,14 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
           else submitReading();
         }
       );
+
+      // Silent background checkpoint every 30s (NEVER sends remainingSeconds so server phaseLockAt stays authoritative)
+      startSilentAutoSave(() =>
+        api(`/api/v1/exams/${session.id}/checkpoint`, {
+          method: "POST",
+          body: { nextPhase: phase.id, answers }
+        })
+      );
     };
 
     renderReadingPhase();
@@ -606,6 +843,10 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
     const playedTracks = new Set(data.playedTracks ?? []);
     let phaseIdx = Math.max(0, spec.phases.findIndex((p) => p.id === session.currentPhase));
     let initialRemaining = typeof data.remainingPhaseSeconds === "number" ? data.remainingPhaseSeconds : null;
+    let checkedBackup = false;
+
+    const persistLocal = () =>
+      saveLocalBackup(session.id, { subtest: "listening", answers, playedTracks: [...playedTracks] });
 
     const getPhaseQuestionsAndTracks = (phaseId) => {
       if (phaseId === "part_a1") {
@@ -673,6 +914,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
         </div>
 
         <div class="exam-content-wrap">
+          <div id="ls-recovery-host"></div>
           <div class="card">
             <div class="row-between" style="margin-bottom:10px;">
               <div>
@@ -748,12 +990,32 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
       };
       updateCount();
 
+      if (!checkedBackup) {
+        checkedBackup = true;
+        const local = readLocalBackup(session.id);
+        if (local?.answers && countNonEmptyValues(local.answers) > countNonEmptyValues(answers)) {
+          const extra = countNonEmptyValues(local.answers);
+          renderRecoveryBanner(
+            document.getElementById("ls-recovery-host"),
+            `Found ${extra} saved Listening answer(s) locally from an interrupted session.`,
+            () => {
+              Object.assign(answers, local.answers);
+              initialRemaining = currentRemainingSec;
+              renderListeningPhase();
+              window.showOetToast?.("Restored offline Listening answers.");
+            },
+            () => clearLocalBackup(session.id)
+          );
+        }
+      }
+
       runner().querySelectorAll("[data-play-track]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const tid = btn.dataset.playTrack;
           const tr = tracks.find((t) => t.id === tid);
           if (!tr) return;
           playedTracks.add(tid);
+          persistLocal();
           if (session.mode === "full") {
             btn.disabled = true;
             api(`/api/v1/exams/${session.id}/checkpoint`, {
@@ -801,17 +1063,20 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
           btn.parentElement.querySelectorAll(".choice-btn").forEach((b) => b.classList.remove("selected"));
           btn.classList.add("selected");
           updateCount();
+          persistLocal();
         });
       });
       runner().querySelectorAll("[data-qinput]").forEach((inp) => {
         inp.addEventListener("input", () => {
           answers[inp.dataset.qinput] = inp.value;
           updateCount();
+          persistLocal();
         });
       });
 
       const nextPhase = async () => {
         clearActiveTimers();
+        persistLocal();
         const nextP = spec.phases[phaseIdx + 1];
         try {
           await api(`/api/v1/exams/${session.id}/checkpoint`, {
@@ -828,12 +1093,14 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
       const saveAndPause = async () => {
         activePauseFn = null;
         clearActiveTimers();
+        persistLocal();
         try {
           await api(`/api/v1/exams/${session.id}/checkpoint`, {
             method: "POST",
             body: { nextPhase: phase.id, answers, playedTracks: [...playedTracks], remainingSeconds: currentRemainingSec }
           });
-        } catch { /* ignore */ }
+          clearLocalBackup(session.id);
+        } catch { /* keep local backup if offline */ }
         exitRunner();
         window.showOetToast?.("Listening exam saved — resume anytime from Study Hub.");
         if (onDataChanged) await onDataChanged();
@@ -849,15 +1116,40 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
             method: "POST",
             body: { answers }
           });
-          renderObjectiveReport(res, spec.label);
+          clearLocalBackup(session.id);
+          renderObjectiveReport(res, spec.label, "listening");
           if (onDataChanged) await onDataChanged();
         } catch (err) {
           renderRunnerError("Listening Submission Failed", err.message || "Please check your connection and retry.", submitListening);
         }
       };
 
-      document.getElementById("ls-next-phase")?.addEventListener("click", nextPhase);
-      document.getElementById("ls-submit-btn")?.addEventListener("click", submitListening);
+      document.getElementById("ls-next-phase")?.addEventListener("click", async () => {
+        const unanswered = questions.filter((q) => !(answers[q.id] ?? "").trim()).length;
+        const ok = await window.showOetConfirm?.({
+          title: `Lock ${phase.label}?`,
+          body: unanswered > 0
+            ? `${unanswered} of ${questions.length} questions in this section are still unanswered. You cannot return once locked.`
+            : `All ${questions.length} questions answered. Lock this section and continue to the next part?`,
+          confirmText: "Lock Section & Continue",
+          cancelText: "Keep Working",
+          tone: "amber"
+        });
+        if (ok !== false) nextPhase();
+      });
+      document.getElementById("ls-submit-btn")?.addEventListener("click", async () => {
+        const unanswered = questions.filter((q) => !(answers[q.id] ?? "").trim()).length;
+        const ok = await window.showOetConfirm?.({
+          title: "Submit Listening Exam?",
+          body: unanswered > 0
+            ? `${unanswered} of ${questions.length} questions in this section are still unanswered. Submit Listening for scoring and unlock full transcripts?`
+            : `Submit all ${exam.questions.length} Listening answers and unlock full post-exam transcripts?`,
+          confirmText: "Submit Listening",
+          cancelText: "Review Answers",
+          tone: "primary"
+        });
+        if (ok !== false) submitListening();
+      });
       document.getElementById("ls-pause-btn")?.addEventListener("click", saveAndPause);
 
       startPhaseCountdown(
@@ -875,14 +1167,22 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
           else nextPhase();
         }
       );
+
+      startSilentAutoSave(() =>
+        api(`/api/v1/exams/${session.id}/checkpoint`, {
+          method: "POST",
+          body: { nextPhase: phase.id, answers, playedTracks: [...playedTracks] }
+        })
+      );
     };
 
     renderListeningPhase();
   }
 
-  function renderObjectiveReport(res, label) {
+  function renderObjectiveReport(res, label, subtest = "reading") {
     setFocusMode(false);
     const passed = res.bandMeta?.passed;
+    const weakest = resolveWeakestSkill(subtest, res);
     runner().innerHTML = `
       <div class="card">
         <div class="row-between" style="margin-bottom:14px;">
@@ -892,8 +1192,9 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
             <div class="muted">${passed ? "Grade B Ready!" : `${res.pointsToGradeB} points needed for Grade B (350). Missed items added to your Mistake Clinic.`}</div>
           </div>
           <div class="row">
-            <button type="button" class="btn btn-outline btn-sm" id="obj-open-clinic">Review in Mistake Clinic</button>
-            <button type="button" class="btn btn-primary btn-sm" id="obj-back-btn">Back to Exam Center</button>
+            <button type="button" class="btn btn-primary btn-sm" id="obj-drill-weakest">Drill ${esc(weakest.label)} &rarr;</button>
+            <button type="button" class="btn btn-outline btn-sm" id="obj-open-clinic">Mistake Clinic</button>
+            <button type="button" class="btn btn-outline btn-sm" id="obj-back-btn">Exam Center</button>
           </div>
         </div>
 
@@ -941,6 +1242,10 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
         </div>
       </div>
     `;
+    document.getElementById("obj-drill-weakest")?.addEventListener("click", () => {
+      exitRunner();
+      onDrillSkill?.(weakest.node);
+    });
     document.getElementById("obj-back-btn")?.addEventListener("click", exitRunner);
     document.getElementById("obj-open-clinic")?.addEventListener("click", () => {
       exitRunner();
@@ -958,6 +1263,11 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
     let isLockedPhase = session.currentPhase === "reading_lock";
     let draft = data.savedDraft ?? "";
     let initialRemaining = typeof data.remainingPhaseSeconds === "number" ? data.remainingPhaseSeconds : null;
+    let checkedBackup = false;
+
+    const persistLocal = () => {
+      if (!isLockedPhase) saveLocalBackup(session.id, { subtest: "writing", draft });
+    };
 
     const renderWriting = () => {
       const phase = isLockedPhase ? spec.phases[0] : spec.phases[1];
@@ -1024,6 +1334,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
               <h3 class="section-title" style="margin:0;">Your Referral Letter</h3>
               <span class="pill neutral" id="wr-word-pill">${initWords} body words · 180–200</span>
             </div>
+            <div id="wr-recovery-host"></div>
             <div id="wr-inline-alert"></div>
             <textarea
               id="wr-editor"
@@ -1037,7 +1348,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
               placeholder="${isLockedPhase ? "Editor locked during Reading Time…" : "Write your formal OET clinical referral letter here (spellcheck disabled like real OET on Computer)…"}"
             >${esc(draft)}</textarea>
             <div class="row-between" style="margin-top:10px;">
-              <div class="muted small">Spellcheck OFF · Ctrl/Cmd+S saves draft · Body words exclude header &amp; sign-off.</div>
+              <div class="muted small">Spellcheck OFF · Ctrl/Cmd+S saves draft · Auto-backed up locally &amp; every 30s.</div>
               ${
                 !isLockedPhase && sampleCPlusLetter
                   ? `<button type="button" class="btn btn-outline btn-sm" id="wr-load-sample">Load Sample C+ Letter</button>`
@@ -1072,23 +1383,48 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
         const tabB = document.getElementById("wr-tab-b");
         if (tabB) tabB.textContent = `Letter (${bw}w)`;
       };
-      editor?.addEventListener("input", updateWords);
+      editor?.addEventListener("input", () => {
+        updateWords();
+        persistLocal();
+      });
       editor?.addEventListener("keydown", (e) => {
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
           e.preventDefault();
-          api(`/api/v1/exams/${session.id}/checkpoint`, {
-            method: "POST",
-            body: { nextPhase: isLockedPhase ? "reading_lock" : "writing_active", draft, remainingSeconds: currentRemainingSec }
-          })
+          persistLocal();
+          const body = isLockedPhase
+            ? { nextPhase: "reading_lock", remainingSeconds: currentRemainingSec }
+            : { nextPhase: "writing_active", draft, remainingSeconds: currentRemainingSec };
+          api(`/api/v1/exams/${session.id}/checkpoint`, { method: "POST", body })
             .then(() => window.showOetToast?.("Draft saved."))
-            .catch(() => {});
+            .catch(() => window.showOetToast?.("Saved locally on this device.", "info"));
         }
       });
       updateWords();
 
+      if (!isLockedPhase && !checkedBackup) {
+        checkedBackup = true;
+        const local = readLocalBackup(session.id);
+        const localText = String(local?.draft ?? "");
+        if (localText.trim().length > 0 && localText.trim() !== draft.trim() && localText.length > draft.length) {
+          const bw = countBodyWordsClient(localText);
+          renderRecoveryBanner(
+            document.getElementById("wr-recovery-host"),
+            `Found a newer local draft (${bw} body words) saved on this device.`,
+            () => {
+              draft = localText;
+              if (editor) editor.value = localText;
+              updateWords();
+              window.showOetToast?.("Restored offline Writing draft.");
+            },
+            () => clearLocalBackup(session.id)
+          );
+        }
+      }
+
       document.getElementById("wr-load-sample")?.addEventListener("click", () => {
         editor.value = sampleCPlusLetter;
         updateWords();
+        persistLocal();
       });
 
       const unlockWriting = async () => {
@@ -1108,12 +1444,14 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
       const saveAndPause = async () => {
         activePauseFn = null;
         clearActiveTimers();
+        persistLocal();
         try {
-          await api(`/api/v1/exams/${session.id}/checkpoint`, {
-            method: "POST",
-            body: { nextPhase: isLockedPhase ? "reading_lock" : "writing_active", draft, remainingSeconds: currentRemainingSec }
-          });
-        } catch { /* ignore */ }
+          const body = isLockedPhase
+            ? { nextPhase: "reading_lock", remainingSeconds: currentRemainingSec }
+            : { nextPhase: "writing_active", draft, remainingSeconds: currentRemainingSec };
+          await api(`/api/v1/exams/${session.id}/checkpoint`, { method: "POST", body });
+          clearLocalBackup(session.id);
+        } catch { /* keep local backup if offline */ }
         exitRunner();
         window.showOetToast?.("Writing draft saved — resume anytime from Study Hub.");
         if (onDataChanged) await onDataChanged();
@@ -1141,6 +1479,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
             method: "POST",
             body: { letter: text }
           });
+          clearLocalBackup(session.id);
           renderWritingReport(res, spec.label, session.mode);
           if (onDataChanged) await onDataChanged();
         } catch (err) {
@@ -1149,7 +1488,26 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
       };
 
       document.getElementById("wr-unlock-now")?.addEventListener("click", unlockWriting);
-      document.getElementById("wr-submit-btn")?.addEventListener("click", () => submitWriting(false));
+      document.getElementById("wr-submit-btn")?.addEventListener("click", async () => {
+        const text = (document.getElementById("wr-editor")?.value ?? draft).trim();
+        if (!text) {
+          const alertBox = document.getElementById("wr-inline-alert");
+          if (alertBox) alertBox.innerHTML = `<div class="alert alert-amber small">Write your referral letter before submitting for strict grading.</div>`;
+          return;
+        }
+        const bw = countBodyWordsClient(text);
+        const outsideRange = bw < 150 || bw > 220;
+        const ok = await window.showOetConfirm?.({
+          title: outsideRange ? "Submit Letter Outside 180–200 Word Target?" : "Submit Referral Letter for Grading?",
+          body: outsideRange
+            ? `Your letter currently has ${bw} body words (official OET target is 180–200). Letters far under/over target risk Conciseness & Clarity deductions. Submit anyway?`
+            : `Your letter has ${bw} body words. Submit now for strict 6-criteria OET Writing rubric grading?`,
+          confirmText: "Submit Letter",
+          cancelText: "Keep Editing",
+          tone: outsideRange ? "amber" : "primary"
+        });
+        if (ok !== false) submitWriting(false);
+      });
       document.getElementById("wr-pause-btn")?.addEventListener("click", saveAndPause);
 
       startPhaseCountdown(
@@ -1167,6 +1525,16 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
           else submitWriting(true);
         }
       );
+
+      // Silent 30s background draft backup ONLY once writing is unlocked (never during reading_lock, never sending remainingSeconds)
+      if (!isLockedPhase) {
+        startSilentAutoSave(() =>
+          api(`/api/v1/exams/${session.id}/checkpoint`, {
+            method: "POST",
+            body: { nextPhase: "writing_active", draft }
+          })
+        );
+      }
     };
 
     renderWriting();
@@ -1175,6 +1543,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
   function renderWritingReport(res, label, mode) {
     setFocusMode(false);
     const passed = res.bandMeta?.passed;
+    const weakest = resolveWeakestSkill("writing", res);
     const deltaHtml =
       typeof res.scoreDelta === "number" && res.previousScore !== null
         ? `<div class="alert ${res.scoreDelta > 0 ? "alert-green" : "alert-amber"}">
@@ -1191,9 +1560,10 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
             <div class="muted">${passed ? "Grade B Ready!" : `${res.pointsToGradeB} points needed for Grade B (350).`}</div>
           </div>
           <div class="row">
-            <button type="button" class="btn btn-amber btn-sm" id="wr-revise-btn">Revise &amp; Re-Grade This Letter</button>
+            <button type="button" class="btn btn-amber btn-sm" id="wr-revise-btn">Revise &amp; Re-Grade</button>
+            <button type="button" class="btn btn-primary btn-sm" id="wr-drill-weakest">Drill ${esc(weakest.label)} &rarr;</button>
             <button type="button" class="btn btn-outline btn-sm" id="wr-open-clinic">Mistake Clinic</button>
-            <button type="button" class="btn btn-primary btn-sm" id="wr-back-btn">Back to Exam Center</button>
+            <button type="button" class="btn btn-outline btn-sm" id="wr-back-btn">Exam Center</button>
           </div>
         </div>
 
@@ -1252,6 +1622,10 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
         initialDraft: res.submittedLetter ?? ""
       });
     });
+    document.getElementById("wr-drill-weakest")?.addEventListener("click", () => {
+      exitRunner();
+      onDrillSkill?.(weakest.node);
+    });
     document.getElementById("wr-back-btn")?.addEventListener("click", exitRunner);
     document.getElementById("wr-open-clinic")?.addEventListener("click", () => {
       exitRunner();
@@ -1262,6 +1636,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
   // =========================================================================
   // RUNNER 4: SPEAKING (Full: 2 Roleplays × Prep+Consult; Quick: 1 Roleplay)
   //           Official 9-Criteria (39 Marks) 50/50 Linguistic + Clinical
+  //           + Hands-Free Voice-to-Voice Mode with VAD Auto-Stop
   // =========================================================================
   function startSpeakingRunner(data) {
     const { session, spec, cards, maxTurns } = data;
@@ -1272,6 +1647,18 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
     const histories = cards.map((c, i) => savedRps?.[i]?.history ?? [{ speaker: "patient", text: c.patientOpening }]);
     const turns = cards.map((_, i) => savedRps?.[i]?.turn ?? 0);
     let lastPatientAudio = data.patientAudio ?? null;
+    let handsFreeMode = false;
+    let autoListenTimer = null;
+    let checkedBackup = false;
+
+    const persistLocal = () => saveLocalBackup(session.id, { subtest: "speaking", scratchpads });
+
+    const clearAutoListen = () => {
+      if (autoListenTimer) {
+        clearTimeout(autoListenTimer);
+        autoListenTimer = null;
+      }
+    };
 
     const getPhaseSpec = () => {
       const pid = inPrep ? `rp${rpIdx + 1}_prep` : `rp${rpIdx + 1}_live`;
@@ -1284,7 +1671,40 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
         : getPhaseSpec().durationSeconds;
     let consultTimeExpired = false;
 
+    const setHfStatus = (text) => {
+      const el = document.getElementById("sp-hf-state");
+      if (el) el.textContent = text;
+    };
+
+    const playAndChainHandsFree = (patientAudio, text) => {
+      clearAutoListen();
+      const setPatientEq = (playing) => {
+        document.getElementById("sp-patient-eq")?.classList.toggle("playing", playing);
+        if (playing) setHfStatus("Patient speaking…");
+      };
+      playPatientVoice(patientAudio, text, {
+        onPlayingChange: setPatientEq,
+        onAutoplayBlocked: () => {
+          setHfStatus("Tap Hear Patient");
+          window.showOetToast?.("Tap 'Hear Patient' to play patient audio on this device.");
+        },
+        onEnded: () => {
+          if (handsFreeMode && !inPrep && activeVoiceCapture && !activeVoiceCapture.isRecording()) {
+            setHfStatus("Listening to you…");
+            autoListenTimer = setTimeout(() => {
+              if (handsFreeMode && !inPrep && activeVoiceCapture && !activeVoiceCapture.isRecording()) {
+                activeVoiceCapture.start();
+              }
+            }, 350);
+          } else {
+            setHfStatus(handsFreeMode ? "Hands-Free Ready" : "Manual Turn Mode");
+          }
+        }
+      });
+    };
+
     const renderSpeaking = () => {
+      clearAutoListen();
       const card = cards[rpIdx];
       const phase = getPhaseSpec();
       const prepPhase = spec.phases.find((p) => p.id === `rp${rpIdx + 1}_prep`);
@@ -1324,6 +1744,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
 
         <div class="exam-split ${inPrep ? "pane-a-active" : "pane-b-active"}" id="sp-split">
           <div class="card exam-pane-scroll exam-pane-a">
+            <div id="sp-recovery-host"></div>
             <div class="row-between" style="margin-bottom:8px;">
               <h3 class="section-title" style="margin:0;">Candidate Roleplay Card</h3>
               <span class="pill">${esc(card.setting)}</span>
@@ -1350,12 +1771,21 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
                   <div class="muted small">Accent calibration: natural South Asian &amp; Nepali English accents are fully accepted; clarity, empathy, structure, information gathering, and information giving are weighted 50/50.</div>
                 `
                 : `
-                  <div class="row-between" style="margin-bottom:10px;">
+                  <div class="row-between" style="margin-bottom:8px;">
                     <h3 class="section-title" style="margin:0;">Live Patient Consultation</h3>
                     <button type="button" class="btn btn-outline btn-sm" id="sp-replay-patient">
                       ${SVG_ICONS.volume}
                       <span>Hear Patient</span>
                       <span class="eq-bars" id="sp-patient-eq"><span></span><span></span><span></span></span>
+                    </button>
+                  </div>
+                  <div class="handsfree-stage ${handsFreeMode ? "active" : ""}" id="sp-handsfree-stage">
+                    <div class="handsfree-pill">
+                      <span class="hf-dot" aria-hidden="true"></span>
+                      <span id="sp-hf-state">${handsFreeMode ? "Hands-Free Ready" : "Manual Turn Mode"}</span>
+                    </div>
+                    <button type="button" class="btn ${handsFreeMode ? "btn-primary" : "btn-outline"} btn-sm" id="sp-handsfree-toggle" aria-pressed="${handsFreeMode}" style="min-height:32px;">
+                      Hands-Free: ${handsFreeMode ? "On" : "Off"}
                     </button>
                   </div>
                   <div id="sp-timeout-banner">${consultTimeExpired ? `<div class="alert alert-amber small"><strong>Consultation Clock Reached 00:00:</strong> Wrap up with your concise closing summary and follow-up plan now.</div>` : ""}</div>
@@ -1382,6 +1812,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
                         <button type="button" class="btn btn-outline btn-sm" id="sp-rec-cancel" style="min-height:30px;padding:0 10px;">Cancel</button>
                       </div>
                     </div>
+                    <div id="sp-mic-recovery"></div>
                     <textarea id="sp-reply-input" rows="2" style="min-height:66px;" placeholder="Or type your empathetic response (Ctrl/Cmd+Enter to send)…"></textarea>
                     <div class="row-between">
                       <span class="meta-eyebrow">Turn ${turns[rpIdx] + 1} of ${maxTurns}</span>
@@ -1408,19 +1839,42 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
         document.getElementById("sp-patient-eq")?.classList.toggle("playing", playing);
       };
 
-      document.getElementById("sp-scratchpad")?.addEventListener("input", (e) => {
+      const scratchEl = document.getElementById("sp-scratchpad");
+      scratchEl?.addEventListener("input", (e) => {
         scratchpads[rpIdx] = e.target.value;
+        persistLocal();
       });
+
+      if (!checkedBackup) {
+        checkedBackup = true;
+        const local = readLocalBackup(session.id);
+        const localScratch = Array.isArray(local?.scratchpads) ? String(local.scratchpads[rpIdx] ?? "") : "";
+        if (localScratch.trim().length > scratchpads[rpIdx].trim().length) {
+          renderRecoveryBanner(
+            document.getElementById("sp-recovery-host"),
+            "Found unsaved prep scratchpad notes on this device.",
+            () => {
+              scratchpads[rpIdx] = localScratch;
+              if (scratchEl) scratchEl.value = localScratch;
+              window.showOetToast?.("Restored offline scratchpad notes.");
+            },
+            () => clearLocalBackup(session.id)
+          );
+        }
+      }
 
       const saveAndPause = async () => {
         activePauseFn = null;
+        clearAutoListen();
         clearActiveTimers();
+        persistLocal();
         try {
           await api(`/api/v1/exams/${session.id}/checkpoint`, {
             method: "POST",
             body: { nextPhase: phase.id, scratchpad: scratchpads[rpIdx], remainingSeconds: phaseRemainingSec }
           });
-        } catch { /* ignore */ }
+          clearLocalBackup(session.id);
+        } catch { /* keep local backup if offline */ }
         exitRunner();
         window.showOetToast?.("Speaking session saved — resume anytime from Study Hub.");
         if (onDataChanged) await onDataChanged();
@@ -1429,7 +1883,9 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
       document.getElementById("sp-pause-btn")?.addEventListener("click", saveAndPause);
 
       const enterLive = async () => {
+        clearAutoListen();
         clearActiveTimers();
+        persistLocal();
         try {
           await api(`/api/v1/exams/${session.id}/checkpoint`, {
             method: "POST",
@@ -1437,7 +1893,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
           });
           inPrep = false;
           renderSpeaking();
-          playPatientVoice(rpIdx === 0 ? lastPatientAudio : null, card.patientOpening, setPatientEq);
+          playAndChainHandsFree(rpIdx === 0 ? lastPatientAudio : null, card.patientOpening);
         } catch (err) {
           renderRunnerError("Could Not Start Consultation", err.message || "Network error.", enterLive);
         }
@@ -1446,10 +1902,31 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
       document.getElementById("sp-start-live")?.addEventListener("click", enterLive);
       document.getElementById("sp-replay-patient")?.addEventListener("click", () => {
         const lastP = [...histories[rpIdx]].reverse().find((h) => h.speaker === "patient");
-        if (lastP) playPatientVoice(lastPatientAudio, lastP.text, setPatientEq);
+        if (lastP) playAndChainHandsFree(lastPatientAudio, lastP.text);
+      });
+
+      document.getElementById("sp-handsfree-toggle")?.addEventListener("click", () => {
+        handsFreeMode = !handsFreeMode;
+        const stage = document.getElementById("sp-handsfree-stage");
+        const btn = document.getElementById("sp-handsfree-toggle");
+        stage?.classList.toggle("active", handsFreeMode);
+        if (btn) {
+          btn.textContent = `Hands-Free: ${handsFreeMode ? "On" : "Off"}`;
+          btn.setAttribute("aria-pressed", String(handsFreeMode));
+          btn.className = `btn ${handsFreeMode ? "btn-primary" : "btn-outline"} btn-sm`;
+        }
+        activeVoiceCapture?.setAutoStopOnSilence(handsFreeMode);
+        setHfStatus(handsFreeMode ? "Hands-Free On · Auto-listens after patient" : "Manual Turn Mode");
+        if (!handsFreeMode) clearAutoListen();
+        window.showOetToast?.(
+          handsFreeMode
+            ? "Hands-Free Voice Mode ON — mic auto-opens after patient speaks and auto-sends on pause."
+            : "Hands-Free Mode OFF — tap the mic or type each turn."
+        );
       });
 
       const sendTurn = async (extraBody, optimisticText) => {
+        clearAutoListen();
         const sendBtn = document.getElementById("sp-send-btn");
         const inputEl = document.getElementById("sp-reply-input");
         const chat = document.getElementById("sp-chat");
@@ -1458,6 +1935,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
           sendBtn.innerHTML = `<span class="spinner"></span><span>Listening…</span>`;
         }
         if (inputEl) inputEl.disabled = true;
+        setHfStatus("Patient responding…");
 
         // Optimistic nurse bubble + animated patient thinking dots (kills 2-6s dead freeze!)
         let optBubble = null;
@@ -1487,7 +1965,9 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
 
           if (res.examDone && res.examReport) {
             activePauseFn = null;
+            clearAutoListen();
             clearActiveTimers();
+            clearLocalBackup(session.id);
             renderSpeakingReport(res.examReport, spec.label);
             if (onDataChanged) await onDataChanged();
             return;
@@ -1500,9 +1980,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
             return;
           }
           renderSpeaking();
-          playPatientVoice(res.patientAudio, res.patientReply, (playing) => {
-            document.getElementById("sp-patient-eq")?.classList.toggle("playing", playing);
-          });
+          playAndChainHandsFree(res.patientAudio, res.patientReply);
         } catch (err) {
           optBubble?.remove();
           typingBubble?.remove();
@@ -1511,6 +1989,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
             sendBtn.disabled = false;
             sendBtn.innerHTML = `${SVG_ICONS.send}<span>Send Turn (${turns[rpIdx] + 1}/${maxTurns})</span>`;
           }
+          setHfStatus("Connection issue — retry");
           const st = document.getElementById("sp-mic-status");
           if (st) st.textContent = err.message;
           window.showOetToast?.(err.message || "Could not send turn.", "error");
@@ -1541,14 +2020,22 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
           vuBarsEl: document.querySelector("#sp-live-strip .vu-bars"),
           timerEl: document.getElementById("sp-rec-timer"),
           cancelBtnEl: document.getElementById("sp-rec-cancel"),
+          recoveryHostEl: document.getElementById("sp-mic-recovery"),
+          fallbackInputEl: document.getElementById("sp-reply-input"),
+          autoStopOnSilence: handsFreeMode,
           idleLabel: "Tap to Speak",
           recordingLabel: "Stop & Send",
           idleSub: "Private voice · transcribed in memory",
           onStart: () => {
+            clearAutoListen();
+            setHfStatus("Listening to you…");
             if (activeAudioEl) {
               try { activeAudioEl.pause(); } catch { /* ignore */ }
               setPatientEq(false);
             }
+          },
+          onCancel: () => {
+            setHfStatus(handsFreeMode ? "Hands-Free Ready" : "Manual Turn Mode");
           },
           onAudioReady: ({ audioBase64, mime }) => {
             sendTurn({ audioBase64, mime }, "Transcribing your voice response…");
@@ -1580,6 +2067,13 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
           }
         );
       }
+
+      startSilentAutoSave(() =>
+        api(`/api/v1/exams/${session.id}/checkpoint`, {
+          method: "POST",
+          body: { nextPhase: phase.id, scratchpad: scratchpads[rpIdx] }
+        })
+      );
     };
 
     renderSpeaking();
@@ -1589,6 +2083,7 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
     setFocusMode(false);
     const passed = report.bandMeta?.passed;
     const isCombined = Array.isArray(report.roleplayReports);
+    const weakest = resolveWeakestSkill("speaking", report);
 
     runner().innerHTML = `
       <div class="card">
@@ -1599,8 +2094,9 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
             <div class="muted">${passed ? "Grade B Ready!" : `${report.pointsToGradeB} points needed for Grade B (350).`}</div>
           </div>
           <div class="row">
+            <button type="button" class="btn btn-primary btn-sm" id="sp-drill-weakest">Drill ${esc(weakest.label)} &rarr;</button>
             <button type="button" class="btn btn-outline btn-sm" id="sp-open-clinic">Mistake Clinic</button>
-            <button type="button" class="btn btn-primary btn-sm" id="sp-back-btn">Back to Exam Center</button>
+            <button type="button" class="btn btn-outline btn-sm" id="sp-back-btn">Exam Center</button>
           </div>
         </div>
 
@@ -1688,6 +2184,10 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
         }
       </div>
     `;
+    document.getElementById("sp-drill-weakest")?.addEventListener("click", () => {
+      exitRunner();
+      onDrillSkill?.(weakest.node);
+    });
     document.getElementById("sp-back-btn")?.addEventListener("click", exitRunner);
     document.getElementById("sp-open-clinic")?.addEventListener("click", () => {
       exitRunner();
@@ -1695,5 +2195,5 @@ export function createExamCenter({ api, onDataChanged, onOpenMistakeClinic }) {
     });
   }
 
-  return { init, setMode, launchExam, resumeExam, exitRunner, pauseAndExit };
+  return { init, setMode, syncProfession, launchExam, resumeExam, exitRunner, pauseAndExit };
 }

@@ -2,11 +2,12 @@
  * Syfour Prep — OET AI Frontend Application Shell (Clinical Studio 2.0)
  * Coordinates 3 clean student spaces: Study Hub, Learn Studio, and Exam Center.
  */
-import { createExamCenter } from "./exams.js?v=20261205-studio2b";
-import { createLearnStudio, esc } from "./learn.js?v=20261205-studio2b";
+import { createExamCenter } from "./exams.js?v=20261206-studio2c";
+import { createLearnStudio, esc } from "./learn.js?v=20261206-studio2c";
 
 const GUEST_KEY = "syfour_oet_guest_id";
 const REG_KEY = "syfour_oet_regulator";
+const PROF_KEY = "syfour_oet_profession";
 const TOKEN_KEY = "syfour_oet_session_token";
 const API_BASE = ((window.SYFOUR_OET_CONFIG && window.SYFOUR_OET_CONFIG.apiBase) || "").replace(/\/+$/, "");
 
@@ -22,13 +23,83 @@ export function showToast(message, type = "info") {
 }
 window.showOetToast = showToast;
 
+/** Accessible Studio 2.0 confirmation dialog for one-way OET phase locks & submits. */
+export function showConfirm({ title, body, confirmText = "Continue", cancelText = "Keep Working", tone = "amber" }) {
+  return new Promise((resolve) => {
+    const modal = document.getElementById("confirm-modal");
+    const titleEl = document.getElementById("confirm-title");
+    const bodyEl = document.getElementById("confirm-body");
+    const okBtn = document.getElementById("confirm-ok-btn");
+    const cancelBtn = document.getElementById("confirm-cancel-btn");
+    const closeBtn = document.getElementById("confirm-close-btn");
+    if (!modal || !okBtn || !cancelBtn) {
+      resolve(true);
+      return;
+    }
+    if (titleEl) titleEl.textContent = title;
+    if (bodyEl) bodyEl.textContent = body;
+    okBtn.textContent = confirmText;
+    okBtn.className = `btn ${tone === "primary" ? "btn-primary" : tone === "danger" ? "btn-danger" : "btn-amber"}`;
+    okBtn.style.flex = "1";
+    cancelBtn.textContent = cancelText;
+
+    const cleanup = (answer) => {
+      modal.classList.remove("open");
+      modal.setAttribute("aria-hidden", "true");
+      okBtn.removeEventListener("click", onOk);
+      cancelBtn.removeEventListener("click", onCancel);
+      closeBtn?.removeEventListener("click", onCancel);
+      modal.removeEventListener("click", onBackdrop);
+      document.removeEventListener("keydown", onEsc);
+      resolve(answer);
+    };
+    const onOk = () => cleanup(true);
+    const onCancel = () => cleanup(false);
+    const onBackdrop = (ev) => {
+      if (ev.target === modal) cleanup(false);
+    };
+    const onEsc = (ev) => {
+      if (ev.key === "Escape") cleanup(false);
+    };
+
+    okBtn.addEventListener("click", onOk);
+    cancelBtn.addEventListener("click", onCancel);
+    closeBtn?.addEventListener("click", onCancel);
+    modal.addEventListener("click", onBackdrop);
+    document.addEventListener("keydown", onEsc);
+
+    modal.classList.add("open");
+    modal.setAttribute("aria-hidden", "false");
+    okBtn.focus();
+  });
+}
+window.showOetConfirm = showConfirm;
+
 function getGuestId() {
   let id = localStorage.getItem(GUEST_KEY);
-  if (!id || !/^[a-z0-9_-]{4,40}$/i.test(id)) {
-    id = `stu_${Math.random().toString(36).slice(2, 10)}`;
+  // Migrate legacy `stu_` guest IDs (backend intentionally blocks unauthenticated `stu_` IDs)
+  if (!id || !/^[a-z0-9_-]{4,40}$/i.test(id) || id.startsWith("stu_")) {
+    const suffix = id && id.startsWith("stu_") ? id.slice(4) : Math.random().toString(36).slice(2, 10);
+    id = `gst_${suffix}`;
     localStorage.setItem(GUEST_KEY, id);
   }
   return id;
+}
+
+function getActiveProfession() {
+  if (dashboardData?.authenticated && dashboardData?.student?.profession) {
+    return dashboardData.student.profession;
+  }
+  const saved = localStorage.getItem(PROF_KEY);
+  if (saved === "nursing" || saved === "medicine") return saved;
+  const reg = localStorage.getItem(REG_KEY) || "au_ahpra";
+  return reg === "uk_gmc" ? "medicine" : "nursing";
+}
+
+function setGuestProfession(prof) {
+  if (prof === "nursing" || prof === "medicine") {
+    localStorage.setItem(PROF_KEY, prof);
+  }
 }
 
 async function api(url, opts = {}) {
@@ -86,8 +157,18 @@ const learnStudio = createLearnStudio({
   onDataChanged: () => refreshDashboard()
 });
 
+function openLearnSkill(nodeOrSpec) {
+  switchSpace("learn");
+  if (typeof learnStudio.openSkill === "function") {
+    learnStudio.openSkill(nodeOrSpec);
+  } else {
+    learnStudio.setTrainer(trainerForNode(String(nodeOrSpec ?? "")));
+  }
+}
+
 const examCenter = createExamCenter({
   api,
+  getProfession: getActiveProfession,
   onDataChanged: async () => {
     await refreshDashboard();
     await learnStudio.refresh();
@@ -95,7 +176,8 @@ const examCenter = createExamCenter({
   onOpenMistakeClinic: () => {
     switchSpace("learn");
     learnStudio.setTrainer("mistakes");
-  }
+  },
+  onDrillSkill: (nodeOrSpec) => openLearnSkill(nodeOrSpec)
 });
 
 function switchSpace(space) {
@@ -312,8 +394,7 @@ function renderStudyHub() {
       .join("");
     queueEl.querySelectorAll("[data-queue-learn]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        switchSpace("learn");
-        learnStudio.setTrainer(trainerForNode(btn.dataset.queueLearn));
+        openLearnSkill(btn.dataset.queueLearn);
       });
     });
     queueEl.querySelectorAll("[data-queue-exam]").forEach((btn) => {
@@ -323,6 +404,12 @@ function renderStudyHub() {
         examCenter.launchExam(subtestForNode(btn.dataset.queueExam), "quick");
       });
     });
+  }
+
+  // 7-Day Streak, Today's Goal Ring & Score-Climb SVG Readiness Trend Chart
+  renderProgressAndTrend(dashboardData.activity, dashboardData.scoreHistory ?? [], studyPlan);
+  if (typeof examCenter.syncProfession === "function") {
+    examCenter.syncProfession(getActiveProfession());
   }
 
   // Mistake Clinic Preview (clean hairline rows, hide redundant CTA when 0 open)
@@ -377,6 +464,135 @@ function renderStudyHub() {
     ];
     attEl.innerHTML = rows.join("");
   }
+}
+
+function renderProgressAndTrend(activity, scoreHistory, studyPlan) {
+  const streakBadge = document.getElementById("hub-streak-badge");
+  const goalArc = document.getElementById("hub-goal-ring-arc");
+  const goalPctEl = document.getElementById("hub-goal-ring-pct");
+  const titleEl = document.getElementById("hub-streak-title");
+  const subEl = document.getElementById("hub-streak-sub");
+  const stripEl = document.getElementById("hub-streak-strip");
+  const chartEl = document.getElementById("hub-trend-chart");
+
+  const act = activity ?? {
+    currentStreakDays: 0,
+    bestStreakDays: 0,
+    todayMinutes: 0,
+    dailyGoalMinutes: studyPlan?.dailyMinutes ?? 30,
+    goalPct: 0,
+    activeDaysLast7: 0,
+    last7Days: []
+  };
+
+  if (streakBadge) {
+    streakBadge.textContent = `${act.currentStreakDays}-day streak`;
+    streakBadge.className = `pill ${act.currentStreakDays >= 3 ? "green" : act.currentStreakDays >= 1 ? "blue" : "neutral"}`;
+  }
+  if (goalArc) {
+    const circ = 138.23; // 2 * PI * 22
+    goalArc.setAttribute("stroke-dashoffset", String((circ * (1 - Math.min(100, act.goalPct) / 100)).toFixed(2)));
+  }
+  if (goalPctEl) goalPctEl.textContent = `${act.todayMinutes}m`;
+  if (titleEl) titleEl.textContent = `${act.todayMinutes} / ${act.dailyGoalMinutes} min today`;
+  if (subEl) {
+    subEl.textContent =
+      act.currentStreakDays > 0
+        ? `Best streak: ${act.bestStreakDays}d · Active ${act.activeDaysLast7}/7 days this week`
+        : "Complete any drill or mock today to ignite your streak.";
+  }
+  if (stripEl) {
+    const days = act.last7Days?.length
+      ? act.last7Days
+      : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((label) => ({ label, minutes: 0, active: false }));
+    stripEl.innerHTML = days
+      .map(
+        (d) => `
+          <div class="streak-day ${d.active ? "active" : ""}" title="${esc(d.date ?? d.label)}: ${d.minutes} min">
+            <span>${esc(d.label)}</span>
+            <span class="streak-dot"></span>
+            <span class="tabular" style="font-size:10px;">${d.minutes > 0 ? `${d.minutes}m` : "—"}</span>
+          </div>
+        `
+      )
+      .join("");
+  }
+
+  if (!chartEl) return;
+  const pts = Array.isArray(scoreHistory) ? scoreHistory.slice(-24) : [];
+  if (!pts.length) {
+    chartEl.innerHTML = `<div class="muted small" style="padding:26px 0; text-align:center;">Complete your first Quick Sprint or Full Mock to plot your 0–500 score climb.</div>`;
+    return;
+  }
+
+  const W = 520;
+  const H = 152;
+  const padL = 34;
+  const padR = 14;
+  const padT = 14;
+  const padB = 22;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const xFor = (i, total) => (total <= 1 ? padL + plotW / 2 : padL + (i / (total - 1)) * plotW);
+  const yFor = (score) => padT + plotH * (1 - Math.max(0, Math.min(500, score)) / 500);
+
+  const colors = { reading: "#0d736a", listening: "#2563eb", writing: "#d97706", speaking: "#7c3aed" };
+  const targetMin = studyPlan?.regulator?.minScores
+    ? Math.max(studyPlan.regulator.minScores.reading ?? 350, studyPlan.regulator.minScores.listening ?? 350)
+    : 350;
+  const targetY = yFor(targetMin);
+
+  const gridLines = [100, 250, 350, 500]
+    .map((val) => {
+      const y = yFor(val).toFixed(1);
+      return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e4eae8" stroke-width="1" />
+              <text x="${padL - 6}" y="${Number(y) + 3.5}" text-anchor="end" font-size="10" fill="#6b7b8e">${val}</text>`;
+    })
+    .join("");
+
+  // Overall chronological polyline + per-subtest dots
+  const overallPath = pts
+    .map((p, i) => `${i === 0 ? "M" : "L"}${xFor(i, pts.length).toFixed(1)},${yFor(p.scaledScore).toFixed(1)}`)
+    .join(" ");
+
+  const perSubPaths = ["reading", "listening", "writing", "speaking"]
+    .map((sub) => {
+      const subPts = pts
+        .map((p, i) => ({ ...p, idx: i }))
+        .filter((p) => p.subtest === sub);
+      if (subPts.length < 2) return "";
+      const d = subPts
+        .map((p, k) => `${k === 0 ? "M" : "L"}${xFor(p.idx, pts.length).toFixed(1)},${yFor(p.scaledScore).toFixed(1)}`)
+        .join(" ");
+      return `<path d="${d}" fill="none" stroke="${colors[sub]}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.88" />`;
+    })
+    .join("");
+
+  const dots = pts
+    .map((p, i) => {
+      const cx = xFor(i, pts.length).toFixed(1);
+      const cy = yFor(p.scaledScore).toFixed(1);
+      const c = colors[p.subtest] ?? "#0d736a";
+      const dateStr = new Date(p.createdAt).toLocaleDateString();
+      return `<circle cx="${cx}" cy="${cy}" r="4" fill="${c}" stroke="#fff" stroke-width="1.5"><title>${esc(p.subtest.toUpperCase())}: ${p.scaledScore}/500 (${esc(p.band)}) · ${esc(dateStr)}</title></circle>`;
+    })
+    .join("");
+
+  const firstDate = new Date(pts[0].createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const lastDate = new Date(pts[pts.length - 1].createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+
+  chartEl.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="OET 0 to 500 score progression chart">
+      ${gridLines}
+      <line x1="${padL}" y1="${targetY.toFixed(1)}" x2="${W - padR}" y2="${targetY.toFixed(1)}" stroke="#0f172a" stroke-width="1.2" stroke-dasharray="4 3" opacity="0.65" />
+      <text x="${W - padR}" y="${(targetY - 4).toFixed(1)}" text-anchor="end" font-size="9.5" font-weight="700" fill="#0f172a">Target ${targetMin}</text>
+      ${pts.length > 1 ? `<path d="${overallPath}" fill="none" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="2 3" opacity="0.65" />` : ""}
+      ${perSubPaths}
+      ${dots}
+      <text x="${padL}" y="${H - 5}" font-size="10" fill="#6b7b8e">${esc(firstDate)}</text>
+      <text x="${W - padR}" y="${H - 5}" text-anchor="end" font-size="10" fill="#6b7b8e">${esc(lastDate)} (${pts.length} attempt${pts.length === 1 ? "" : "s"})</text>
+    </svg>
+  `;
 }
 
 // ---------------------------------------------------------------------------
@@ -463,7 +679,9 @@ async function boot() {
   document.getElementById("hub-regulator-select")?.addEventListener("change", async (e) => {
     const val = e.target.value;
     localStorage.setItem(REG_KEY, val);
-    if (dashboardData?.authenticated) {
+    if (!dashboardData?.authenticated) {
+      setGuestProfession(val === "uk_gmc" ? "medicine" : "nursing");
+    } else {
       await api("/api/v1/profile", { method: "PATCH", body: { targetRegulator: val } });
     }
     await refreshDashboard();
