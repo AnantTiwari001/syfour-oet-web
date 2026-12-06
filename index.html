@@ -1,414 +1,503 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0d736a" />
-  <meta name="description" content="Syfour Prep — OET AI Healthcare English study studio and strict OET-on-Computer exam simulator for nurses and doctors preparing for AHPRA, UK NMC, NZ, GMC, and US pathways." />
+  <meta name="app-version" content="v2-live-1" />
+  <meta
+    name="description"
+    content="Syfour Prep — OET AI: Clinical Healthcare English study studio and strict real-exam mock simulator (0–500) for Nurses and Doctors."
+  />
+  <title>Syfour Prep — OET AI · Study Hub</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
   <link rel="manifest" href="/assets/manifest.json" />
-  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" />
-  <title>Syfour Prep — OET AI (Healthcare English Studio &amp; Exam Center)</title>
-  <link rel="stylesheet" href="/assets/styles.css?v=20261206-studio2c" />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/assets/styles.css?v=v2-live-1" />
 </head>
 <body>
-  <header class="app-header">
-    <div class="header-inner">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-        </div>
-        <div>
-          <div class="brand-title">Syfour Prep <span class="brand-tag">OET AI</span></div>
-          <div class="brand-sub">Healthcare English Studio</div>
-        </div>
-      </div>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div id="srAnnouncer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
-      <nav class="space-nav" aria-label="Primary Spaces">
-        <button class="space-tab active" data-space="hub" id="nav-hub">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="3" width="7" height="9" rx="2" />
-            <rect x="14" y="3" width="7" height="5" rx="2" />
-            <rect x="14" y="12" width="7" height="9" rx="2" />
-            <rect x="3" y="16" width="7" height="5" rx="2" />
-          </svg>
-          <span>Study Hub</span>
-        </button>
-        <button class="space-tab" data-space="learn" id="nav-learn">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-          </svg>
-          <span>Learn Studio</span>
-        </button>
-        <button class="space-tab" data-space="exams" id="nav-exams">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="13" r="8" />
-            <path d="M12 9v4l2.5 2.5" />
-            <path d="M9 2h6" />
-          </svg>
-          <span>Exam Center</span>
-        </button>
-      </nav>
-
-      <div class="header-actions">
-        <button type="button" class="regulator-trigger" id="header-regulator-pill" title="Change target regulator">
-          <span id="header-regulator-text">AHPRA</span>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-        </button>
-        <button type="button" class="profile-btn" id="btn-auth-open">Sign In</button>
-      </div>
-    </div>
-  </header>
-
-  <main class="main-wrap">
-    <!-- ===================================================================== -->
-    <!-- SPACE 1: STUDY HUB (Command Hero / Readiness / Queue / Mistake Clinic)-->
-    <!-- ===================================================================== -->
-    <section class="space-panel active" id="space-hub">
-      <div id="hub-boot-error"></div>
-
-      <div class="hero-banner">
-        <div class="hero-copy">
-          <h1 id="hub-greeting">Welcome to Syfour Prep</h1>
-          <p id="hub-subtitle">
-            Sharpen voice, clinical writing, and reading speed in Learn Studio — then test under strict OET-on-Computer timing.
-          </p>
-          <div class="hero-actions">
-            <button class="btn btn-white" id="hub-cta-learn">Start Learn Studio</button>
-            <button class="btn btn-ghost" id="hub-cta-exam">Launch Exam Mock</button>
+  <div class="app-shell" id="appShell">
+    <!-- Left Sidebar (Desktop & Tablet Rail) -->
+    <aside class="sidebar" aria-label="Primary navigation">
+      <div class="sidebar-top">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </div>
+          <div class="brand-copy">
+            <span class="brand-name">Syfour Prep</span>
+            <span class="brand-tag">OET AI · Clinical Studio</span>
           </div>
         </div>
-        <div class="hero-ring-panel">
-          <svg class="readiness-ring" viewBox="0 0 64 64" aria-hidden="true">
-            <circle class="readiness-ring-bg" cx="32" cy="32" r="26" />
-            <circle class="readiness-ring-fg" id="hub-ring-arc" cx="32" cy="32" r="26" stroke-dasharray="163.36" stroke-dashoffset="163.36" />
-            <text class="readiness-ring-text tabular" id="hub-ring-pct" x="32" y="32">0%</text>
-          </svg>
-          <div>
-            <div style="font-family:var(--font-display); font-weight:800; font-size:13.5px;" id="hub-readiness-pct">0% Ready (0/4)</div>
-            <div style="font-size:12px; color:rgba(255,255,255,0.8);" id="hub-hero-meta">30 min/day goal</div>
-            <button type="button" class="hero-link-btn" id="hub-cta-profile">Set regulator &amp; exam date</button>
-          </div>
-        </div>
-      </div>
 
-      <div class="card card-resume hidden" id="hub-resume-card">
-        <div class="row-between" style="margin-bottom: 6px;">
-          <div>
-            <h2 class="section-title" style="margin:0;">Resume In-Progress Exam</h2>
-            <div class="muted small">Pick up right where you paused with your saved answers and remaining clock.</div>
-          </div>
-          <span class="pill blue" id="hub-resume-count">0 saved</span>
-        </div>
-        <div id="hub-resume-list"></div>
-      </div>
-
-      <div class="readiness-section">
-        <div class="row-between" style="margin-bottom: 12px;">
-          <div>
-            <h2 class="section-title" style="margin:0;">4-Subtest Regulator Readiness</h2>
-            <div class="muted small" id="hub-regulator-note">Target scores calibrated to official regulator pass marks.</div>
-          </div>
-          <select id="hub-regulator-select" style="width:auto; min-width:240px; max-width:100%; padding:8px 34px 8px 12px; font-size:13px;" aria-label="Target regulator">
-            <option value="au_ahpra">Australia AHPRA (360 R/S, 350 L/W)</option>
-            <option value="uk_nmc">UK NMC Nursing (350 L/R/S, 300 W)</option>
-            <option value="nz">New Zealand (350 All)</option>
-            <option value="uk_gmc">UK GMC Medicine (350 All)</option>
-            <option value="us_nclex">US Nursing Pathway (350 All)</option>
-          </select>
-        </div>
-        <div class="grid-4" id="hub-scorecards">
-          <div class="subtest-card"><div class="skeleton" style="height:18px; width:55%;"></div><div class="skeleton" style="height:30px; width:45%;"></div><div class="skeleton" style="height:8px; width:100%;"></div><div class="skeleton" style="height:34px; width:100%;"></div></div>
-          <div class="subtest-card"><div class="skeleton" style="height:18px; width:55%;"></div><div class="skeleton" style="height:30px; width:45%;"></div><div class="skeleton" style="height:8px; width:100%;"></div><div class="skeleton" style="height:34px; width:100%;"></div></div>
-          <div class="subtest-card"><div class="skeleton" style="height:18px; width:55%;"></div><div class="skeleton" style="height:30px; width:45%;"></div><div class="skeleton" style="height:8px; width:100%;"></div><div class="skeleton" style="height:34px; width:100%;"></div></div>
-          <div class="subtest-card"><div class="skeleton" style="height:18px; width:55%;"></div><div class="skeleton" style="height:30px; width:45%;"></div><div class="skeleton" style="height:8px; width:100%;"></div><div class="skeleton" style="height:34px; width:100%;"></div></div>
-        </div>
-      </div>
-
-      <div class="card" id="hub-progress-card">
-        <div class="row-between" style="margin-bottom: 12px;">
-          <div>
-            <h2 class="section-title" style="margin:0;">Study Streak &amp; Score-Climb Trend</h2>
-            <div class="muted small">Nepal Time (+05:45) daily momentum and 0–500 mock progression toward your regulator target.</div>
-          </div>
-          <span class="pill" id="hub-streak-badge">0-day streak</span>
-        </div>
-        <div class="progress-grid">
-          <div class="streak-panel">
-            <div class="streak-top">
-              <svg class="goal-ring" viewBox="0 0 56 56" aria-hidden="true">
-                <circle class="goal-ring-bg" cx="28" cy="28" r="22" />
-                <circle class="goal-ring-fg" id="hub-goal-ring-arc" cx="28" cy="28" r="22" stroke-dasharray="138.23" stroke-dashoffset="138.23" />
-                <text class="goal-ring-text tabular" id="hub-goal-ring-pct" x="28" y="28">0m</text>
+        <div class="gamify-strip" id="sidebarGamifyStrip" aria-label="Study momentum">
+          <div class="gamify-strip-row">
+            <span class="streak-pill" title="Daily clinical study streak">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z" />
               </svg>
-              <div>
-                <div style="font-family:var(--font-display); font-weight:800; font-size:14px;" id="hub-streak-title">0 / 30 min today</div>
-                <div class="muted small" id="hub-streak-sub">Complete any drill or mock to ignite your streak.</div>
-              </div>
-            </div>
-            <div class="streak-strip" id="hub-streak-strip" aria-label="Last 7 days activity"></div>
+              <span id="sbStreak">0 days</span>
+            </span>
+            <span class="xp-pill" title="Clinical study XP">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+              </svg>
+              <span id="sbXp">0 XP</span>
+            </span>
           </div>
-
-          <div class="trend-panel">
-            <div class="row-between">
-              <strong class="small">Score-Climb Timeline (0–500)</strong>
-              <div class="trend-legend" id="hub-trend-legend">
-                <span class="legend-dot"><i style="background:#0d736a"></i>Reading</span>
-                <span class="legend-dot"><i style="background:#2563eb"></i>Listening</span>
-                <span class="legend-dot"><i style="background:#d97706"></i>Writing</span>
-                <span class="legend-dot"><i style="background:#7c3aed"></i>Speaking</span>
-              </div>
+          <div class="level-bar-wrap">
+            <div class="level-bar-meta">
+              <span class="level-label" id="sbLevel">Level 1</span>
+              <span id="sbLevelNext">0 / 100 XP</span>
             </div>
-            <div class="trend-chart-wrap" id="hub-trend-chart">
-              <div class="muted small" style="padding:26px 0; text-align:center;">Complete your first Quick Sprint or Full Mock to plot your 0–500 climb.</div>
+            <div class="level-bar" role="progressbar" aria-label="XP progress to next level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <div class="level-bar-fill" id="sbXpFill" style="width: 0%;"></div>
             </div>
           </div>
         </div>
+
+        <nav class="nav-list" aria-label="Main spaces">
+          <button type="button" class="nav-item active" data-nav="home" data-view="home" aria-label="Study Hub" aria-current="page">
+            <span class="nav-item-left">
+              <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 10.5 12 3l9 7.5" />
+                <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5" />
+              </svg>
+              <span>Study Hub</span>
+            </span>
+          </button>
+
+          <button type="button" class="nav-item" data-nav="learn" data-view="learn" aria-label="Learn Studio">
+            <span class="nav-item-left">
+              <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+                <path d="M9 7h6M9 11h6" />
+              </svg>
+              <span>Learn Studio</span>
+            </span>
+          </button>
+
+          <button type="button" class="nav-item" data-nav="exams" data-view="exams" aria-label="Exam Center">
+            <span class="nav-item-left">
+              <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="13" r="8" />
+                <path d="M12 9v4l2.5 2.5" />
+                <path d="M9 2h6" />
+              </svg>
+              <span>Exam Center</span>
+            </span>
+          </button>
+
+          <button type="button" class="nav-item" data-nav="progress" data-view="progress" aria-label="Progress">
+            <span class="nav-item-left">
+              <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 19V5" />
+                <path d="M4 19h16" />
+                <path d="m7 14 4-4 4 3 5-6" />
+              </svg>
+              <span>Progress</span>
+            </span>
+            <span class="nav-badge hidden" id="sidebarMistakeCount" title="Items due for spaced repair">0</span>
+          </button>
+        </nav>
       </div>
 
-      <div class="grid-2">
-        <div class="card">
-          <div class="row-between" style="margin-bottom: 6px;">
-            <h2 class="section-title" style="margin:0;">Today's Study Queue</h2>
-            <span class="pill blue" id="hub-daily-budget">30 min/day</span>
+      <div class="sidebar-footer">
+        <button type="button" class="profile-chip profile-chip-btn" id="btnOpenProfile" data-nav="profile" data-view="profile" aria-label="Open clinical profile and settings">
+          <div class="profile-avatar" id="sidebarAvatar" aria-hidden="true">G</div>
+          <div class="profile-meta">
+            <div class="profile-label" id="sidebarProfileName">Guest Clinician</div>
+            <div class="profile-sub" id="sidebarProfileSub">Sign in to save</div>
           </div>
-          <div class="muted small" id="hub-plan-summary" style="margin-bottom: 10px;">Preparing your daily OET focus…</div>
-          <div id="hub-queue-list">
-            <div class="skeleton" style="height:64px; margin-bottom:10px;"></div>
-            <div class="skeleton" style="height:64px;"></div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="row-between" style="margin-bottom: 6px;">
-            <h2 class="section-title" style="margin:0;">Mistake Clinic</h2>
-            <span class="pill green" id="hub-mistakes-badge">0 open</span>
-          </div>
-          <div class="muted small" style="margin-bottom: 10px;">
-            Missed Reading/Listening items, missing safety facts, and weak Speaking criteria land here for focused repair.
-          </div>
-          <div id="hub-mistakes-preview"></div>
-          <div style="margin-top: 12px;">
-            <button class="btn btn-outline btn-sm" id="hub-open-clinic">Open Mistake Clinic</button>
-          </div>
-        </div>
+          <svg class="profile-edit-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
       </div>
+    </aside>
 
-      <div class="card">
-        <div class="row-between" style="margin-bottom: 8px;">
-          <h2 class="section-title" style="margin:0;">Recent Attempts &amp; Drills</h2>
-          <span class="muted small tabular" id="hub-attempt-count"></span>
-        </div>
-        <div id="hub-attempts-list"></div>
-      </div>
-    </section>
-
-    <!-- ===================================================================== -->
-    <!-- SPACE 2: LEARN STUDIO (6 Dedicated Skill Trainers + Mistake Clinic)   -->
-    <!-- ===================================================================== -->
-    <section class="space-panel" id="space-learn">
-      <div class="space-header">
-        <div>
-          <h2>Learn Studio</h2>
-          <div class="muted small">Train each clinical English skill without exam clock pressure.</div>
-        </div>
-        <span class="pill green">Untimed · Instant AI Coach</span>
-      </div>
-
-      <div class="studio-tabs-wrap">
-        <div class="studio-tabs" id="learn-tabs" role="tablist">
-          <button class="studio-tab active" data-trainer="pronunciation">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
-            <span>Pronunciation</span>
-          </button>
-          <button class="studio-tab" data-trainer="dictation">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg>
-            <span>Dictation</span>
-          </button>
-          <button class="studio-tab" data-trainer="writing-craft">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-            <span>Writing Craft</span>
-          </button>
-          <button class="studio-tab" data-trainer="translation">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-            <span>Jargon</span>
-          </button>
-          <button class="studio-tab" data-trainer="reading-traps">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-            <span>Reading Traps</span>
-          </button>
-          <button class="studio-tab" data-trainer="lessons">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-            <span>Rules</span>
-          </button>
-          <button class="studio-tab" data-trainer="mistakes" id="tab-mistake-clinic">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.7 6.3 1-1a2.83 2.83 0 1 1 4 4l-1 1"/><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>
-            <span>Mistakes</span>
-            <span class="tab-count-badge" id="learn-mistakes-count">0</span>
-          </button>
-        </div>
-      </div>
-
-      <div id="learn-workspace"></div>
-    </section>
-
-    <!-- ===================================================================== -->
-    <!-- SPACE 3: EXAM CENTER (Full Real-Exam Mock vs. Quick Exam Sprint)      -->
-    <!-- ===================================================================== -->
-    <section class="space-panel" id="space-exams">
-      <div id="exam-launcher">
-        <div class="space-header">
-          <div>
-            <h2>Exam Center</h2>
-            <div class="muted small">Identical OET marking rubrics, clinical safety caps, and 0–500 scoring in both modes.</div>
+    <!-- Main Column (Mobile Header + View Containers) -->
+    <div class="main-col">
+      <header class="mobile-header">
+        <div class="mobile-brand">
+          <div class="brand-mark brand-mark-sm" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
           </div>
-          <div class="segmented-control" id="exam-prof-filter" role="tablist" aria-label="Filter Writing & Speaking by profession">
-            <button type="button" class="seg-btn active" data-prof-filter="nursing" role="tab" aria-selected="true">Nursing</button>
-            <button type="button" class="seg-btn" data-prof-filter="medicine" role="tab" aria-selected="false">Medicine</button>
-            <button type="button" class="seg-btn" data-prof-filter="all" role="tab" aria-selected="false">All</button>
+          <div class="brand-copy">
+            <span class="mobile-brand-name">Syfour Prep</span>
+            <span class="mobile-brand-sub">OET AI</span>
           </div>
         </div>
-
-        <div class="mode-switch">
-          <button class="mode-card active" data-mode="full" id="mode-btn-full">
-            <div class="row-between" style="margin-bottom: 5px;">
-              <strong>Full Real-Exam Mock</strong>
-              <span class="pill slate">Strict Test-Day</span>
-            </div>
-            <div class="muted small">
-              Official OET-on-Computer lengths &amp; locks: 42-Q Reading (15m Part A lock), 42-Q Listening (single-play), 45m Writing (5m read lock), 16m Speaking (2 full roleplays).
-            </div>
-          </button>
-          <button class="mode-card" data-mode="quick" id="mode-btn-quick">
-            <div class="row-between" style="margin-bottom: 5px;">
-              <strong>Quick Exam Sprint</strong>
-              <span class="pill">5–20 Min Shift-Friendly</span>
-            </div>
-            <div class="muted small">
-              Short shift-break mocks: 14-Q Reading (12m), 14-Q Listening (10m), 20m Writing sprint, 5m Speaking sprint — identical strict 0–500 grading.
-            </div>
+        <div class="mobile-header-actions">
+          <div class="mobile-gamify-pill" id="mobileGamifyPill" aria-label="Streak and XP">
+            <span class="mobile-streak" id="mobStreak">0d</span>
+            <span class="mobile-xp-sep">·</span>
+            <span class="mobile-xp" id="mobXp">0 XP</span>
+          </div>
+          <button type="button" class="mobile-profile-btn" id="btnMobileProfile" data-nav="profile" data-view="profile" aria-label="Profile &amp; Settings">
+            <span class="profile-avatar profile-avatar-sm" id="mobileAvatar">G</span>
           </button>
         </div>
+      </header>
 
-        <div class="grid-2" id="exam-subtest-cards"></div>
-      </div>
+      <main class="content-wrap main" id="main" tabindex="-1">
+        <section id="view-home" class="view view-section active" aria-label="Study Hub"></section>
+        <section id="view-learn" class="view view-section hidden" aria-label="Learn Studio"></section>
+        <section id="view-exams" class="view view-section hidden" aria-label="Exam Center"></section>
+        <section id="view-progress" class="view view-section hidden" aria-label="Progress"></section>
+        <section id="view-profile" class="view view-section hidden" aria-label="Profile &amp; Settings"></section>
+        <section id="view-onboarding" class="view view-section hidden" aria-label="Clinical Onboarding Setup"></section>
+      </main>
+    </div>
 
-      <div id="exam-runner" class="hidden"></div>
-    </section>
-  </main>
+    <!-- Mobile Bottom 4-Tab Dock -->
+    <nav class="mobile-nav" aria-label="Mobile navigation">
+      <button type="button" class="mobile-nav-btn active" data-nav="home" data-view="home" aria-label="Study Hub" aria-current="page">
+        <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 10.5 12 3l9 7.5" />
+          <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5" />
+        </svg>
+        <span>Study Hub</span>
+      </button>
 
-  <!-- Student Onboarding / Sign-In Modal (Sticky Footer — Zero Mobile Clipping) -->
-  <div class="modal-backdrop" id="auth-modal" aria-hidden="true">
-    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+      <button type="button" class="mobile-nav-btn" data-nav="learn" data-view="learn" aria-label="Learn Studio">
+        <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+          <path d="M9 7h6M9 11h6" />
+        </svg>
+        <span>Learn</span>
+      </button>
+
+      <button type="button" class="mobile-nav-btn" data-nav="exams" data-view="exams" aria-label="Exam Center">
+        <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="13" r="8" />
+          <path d="M12 9v4l2.5 2.5" />
+          <path d="M9 2h6" />
+        </svg>
+        <span>Exams</span>
+      </button>
+
+      <button type="button" class="mobile-nav-btn" data-nav="progress" data-view="progress" aria-label="Progress">
+        <span class="mobile-nav-icon-wrap">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 19V5" />
+            <path d="M4 19h16" />
+            <path d="m7 14 4-4 4 3 5-6" />
+          </svg>
+          <span class="mobile-nav-badge hidden" id="mobileMistakeCount">0</span>
+        </span>
+        <span>Progress</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Full-Screen Calm Clinical Exam Simulator Overlay -->
+  <div id="examOverlay" class="exam-fullscreen hidden" role="dialog" aria-modal="true" aria-label="OET Clinical Exam Simulator">
+    <header class="exam-topbar" id="examTopbar">
+      <div class="exam-topbar-slots" id="examTopbarContent"></div>
+      <button type="button" class="exam-bug-btn" id="btnExamBugReport" title="Report a technical or clinical issue" aria-label="Report an issue">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m8 2 1.88 1.88" />
+          <path d="M14.12 3.88 16 2" />
+          <path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1" />
+          <path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6" />
+          <path d="M12 20v-9" />
+          <path d="M6.53 9C4.6 8.8 3 7.1 3 5" />
+          <path d="M6 13H2" />
+          <path d="M3 21c0-2.1 1.7-3.9 3.8-4" />
+          <path d="M20.97 5c0 2.1-1.6 3.8-3.5 4" />
+          <path d="M22 13h-4" />
+          <path d="M17.2 17c2.1.1 3.8 1.9 3.8 4" />
+        </svg>
+      </button>
+    </header>
+    <div class="exam-progress-bar" aria-hidden="true">
+      <div class="exam-progress-fill" id="examProgressFill"></div>
+    </div>
+    <div class="exam-stage" id="examStage">
+      <div class="exam-stage-inner" id="examStageInner"></div>
+    </div>
+    <footer class="exam-footer" id="examFooter"></footer>
+  </div>
+
+  <!-- Sign-In & Guest-Progress Merge Modal (#authModal: Google PKCE + 6-Digit Email OTP) -->
+  <div id="authModal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+    <div class="modal-card auth-modal-card">
       <div class="modal-head">
         <div>
-          <h3 style="margin:0; font-size:17px; font-family:var(--font-display);" id="auth-modal-title">Student Profile &amp; Sign In</h3>
-          <div class="muted small" style="margin-top:2px;">Sync your scores &amp; Mistake Clinic across phone and laptop.</div>
+          <span class="chip chip-teal auth-modal-kicker" id="authModalKicker">Save Clinical Progress</span>
+          <h2 class="modal-title" id="authModalTitle">Back up your OET progress</h2>
+          <p class="card-sub" id="authModalSub">
+            Sign in to merge your guest drills, saved voice roleplays, regulator target, and 0–500 forecast across devices.
+          </p>
         </div>
-        <button type="button" class="icon-btn" id="btn-auth-close" aria-label="Close modal">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        <button type="button" class="btn btn-ghost btn-icon icon-close-btn" id="btnCloseAuthModal" aria-label="Close sign in">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
         </button>
       </div>
 
-      <form id="auth-form" style="display:flex; flex-direction:column; flex:1 1 auto; min-height:0;">
-        <div class="modal-body">
-          <div id="auth-alert"></div>
+      <div id="authCredentialsStep" class="stack-sm">
+        <button type="button" class="btn btn-google btn-full btn-lg" id="btnAuthGoogle">
+          <svg class="google-ico" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65Z" />
+            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.09A12 12 0 0 0 12 24Z" />
+            <path fill="#FBBC05" d="M5.28 14.29A7.22 7.22 0 0 1 4.9 12c0-.8.14-1.57.38-2.29V6.62H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.38l4-3.09Z" />
+            <path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.09C6.23 6.87 8.88 4.76 12 4.76Z" />
+          </svg>
+          <span>Continue with Google</span>
+        </button>
 
-          <div class="segmented-control full" style="margin-bottom: 14px;" id="auth-mode-tabs">
-            <button type="button" class="seg-btn active" id="tab-register">New Student</button>
-            <button type="button" class="seg-btn" id="tab-login">Existing Account</button>
-          </div>
+        <div class="auth-divider" aria-hidden="true"><span>or continue with email</span></div>
 
-          <div id="register-only-fields">
-            <div class="field">
-              <label for="auth-name">Full Name</label>
-              <input type="text" id="auth-name" placeholder="e.g. Sunita Gurung, RN" />
-            </div>
-            <div class="grid-2" style="gap:10px;">
-              <div class="field">
-                <label for="auth-profession">Profession</label>
-                <select id="auth-profession">
-                  <option value="nursing">Nursing</option>
-                  <option value="medicine">Medicine</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="auth-regulator">Target Regulator</label>
-                <select id="auth-regulator">
-                  <option value="au_ahpra">Australia AHPRA (360 R/S)</option>
-                  <option value="uk_nmc">UK NMC (300 W, 350 L/R/S)</option>
-                  <option value="nz">New Zealand (350 All)</option>
-                  <option value="uk_gmc">UK GMC (350 All)</option>
-                  <option value="us_nclex">US Nursing (350 All)</option>
-                </select>
-              </div>
-            </div>
-            <div class="grid-2" style="gap:10px;">
-              <div class="field">
-                <label for="auth-exam-date">Target Exam Date (optional)</label>
-                <input type="date" id="auth-exam-date" />
-              </div>
-              <div class="field">
-                <label for="auth-minutes">Daily Study Goal (min)</label>
-                <input type="number" id="auth-minutes" value="30" min="10" max="180" />
-                <div class="preset-chips" id="minutes-presets">
-                  <button type="button" class="preset-chip" data-min-preset="15">15m</button>
-                  <button type="button" class="preset-chip active" data-min-preset="30">30m</button>
-                  <button type="button" class="preset-chip" data-min-preset="45">45m</button>
-                  <button type="button" class="preset-chip" data-min-preset="60">60m</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="field" id="auth-contact-wrap">
-            <label for="auth-contact">Phone / WhatsApp or Email</label>
-            <input type="text" id="auth-contact" placeholder="9841000000 or name@example.com" required />
-          </div>
-          <div class="field" id="auth-password-wrap" style="margin-bottom:0;">
-            <label for="auth-password">Password (min 6 chars)</label>
-            <input type="password" id="auth-password" placeholder="••••••" required />
-          </div>
+        <div class="segmented auth-mode-tabs" role="tablist" aria-label="Email authentication mode">
+          <button type="button" class="seg-btn active" role="tab" aria-selected="true" data-auth-tab="signin" id="authTabSignIn">Sign in</button>
+          <button type="button" class="seg-btn" role="tab" aria-selected="false" data-auth-tab="signup" id="authTabSignUp">Create account</button>
         </div>
 
-        <div class="modal-foot">
-          <button type="button" class="btn btn-outline btn-sm hidden" id="auth-logout-btn">Sign Out</button>
-          <button type="submit" class="btn btn-primary" style="flex:1;" id="auth-submit-btn">Create Student Profile</button>
+        <form id="authEmailForm" class="stack-xs" novalidate>
+          <div id="authNameWrap" class="hidden">
+            <label for="authNameInput" class="field-label">Full name</label>
+            <input type="text" id="authNameInput" class="input-area input-compact" placeholder="e.g. Sunita Gurung, RN" autocomplete="name" />
+          </div>
+          <div>
+            <label for="authEmailInput" class="field-label">Email address</label>
+            <input type="email" id="authEmailInput" class="input-area input-compact" placeholder="you@hospital.org" autocomplete="email" required />
+          </div>
+          <div>
+            <label for="authPasswordInput" class="field-label">Password</label>
+            <input type="password" id="authPasswordInput" class="input-area input-compact" placeholder="Minimum 6 characters" autocomplete="current-password" required />
+          </div>
+          <button type="submit" class="btn btn-primary btn-full" id="btnAuthSubmit">Sign in</button>
+        </form>
+      </div>
+
+      <div id="authOtpStep" class="stack-sm hidden">
+        <div class="otp-callout">
+          <div class="otp-callout-title">Check your inbox</div>
+          <p class="card-sub" id="authOtpHint">Enter the 6-digit verification code we sent to your email address.</p>
         </div>
-      </form>
+        <div>
+          <label for="authOtpInput" class="field-label">6-digit code</label>
+          <input type="text" id="authOtpInput" class="input-area otp-input" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="000000" />
+        </div>
+        <button type="button" class="btn btn-emerald btn-full" id="btnAuthVerifyOtp">Verify &amp; continue</button>
+        <div class="otp-actions">
+          <button type="button" class="link-btn" id="btnAuthBackToForm">&larr; Change email</button>
+          <button type="button" class="link-btn" id="btnAuthResendOtp">Resend code</button>
+        </div>
+      </div>
+
+      <div id="authStatusLine" class="modal-status" role="status" aria-live="polite"></div>
+
+      <div class="auth-modal-foot">
+        <button type="button" class="link-btn auth-guest-link" id="btnAuthContinueGuest">Continue as Guest</button>
+      </div>
     </div>
   </div>
 
-  <!-- Reusable One-Way Phase-Lock & Submit Confirmation Modal -->
-  <div class="modal-backdrop" id="confirm-modal" aria-hidden="true">
-    <div class="modal-card confirm-card" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-body">
+  <!-- Reusable Knowledge Guide Slide-Over Drawer (#guideDrawer) -->
+  <div id="guideDrawer" class="guide-drawer-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="guideDrawerTitle">
+    <aside class="guide-drawer" aria-label="OET Clinical Knowledge Guide">
+      <div class="guide-drawer-head">
+        <div>
+          <span class="chip chip-teal" id="guideDrawerKicker">Clinical Guide</span>
+          <h2 class="guide-drawer-title" id="guideDrawerTitle">OET Standards &amp; Strategy</h2>
+        </div>
+        <button type="button" class="btn btn-ghost btn-icon icon-close-btn" id="btnCloseGuideDrawer" aria-label="Close guide">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <div class="guide-drawer-tabs" id="guideDrawerTabs" role="tablist" aria-label="Guide topics"></div>
+      <div class="guide-drawer-body" id="guideDrawerBody"></div>
+      <div class="guide-drawer-foot" id="guideDrawerFooter">
+        <button type="button" class="btn btn-primary btn-full" id="btnGuideDrawerDone">Got it — return to studio</button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Reusable Held-Out Understanding Check Modal (#heldOutCheckModal) -->
+  <div id="heldOutCheckModal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="heldOutCheckTitle">
+    <div class="modal-card held-out-modal-card">
       <div class="modal-head">
-        <h3 style="margin:0; font-size:16.5px; font-family:var(--font-display);" id="confirm-title">Confirm Action</h3>
-        <button type="button" class="icon-btn" id="confirm-close-btn" aria-label="Close confirmation">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        <div>
+          <span class="chip chip-violet" id="heldOutCheckKicker">24h+ Retention Check</span>
+          <h2 class="modal-title" id="heldOutCheckTitle">Verify Clinical Retention</h2>
+        </div>
+        <button type="button" class="btn btn-ghost btn-icon icon-close-btn" id="btnCloseHeldOutCheck" aria-label="Close retention check">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body" id="heldOutCheckBody"></div>
+    </div>
+  </div>
+
+  <!-- Reusable Confirmation Modal (#confirm-modal) -->
+  <div id="confirm-modal" class="modal-backdrop confirm-backdrop hidden no-print" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="modal-card confirm-card">
+      <div class="modal-head">
+        <h2 class="modal-title" id="confirm-title">Confirm action</h2>
+        <button type="button" class="btn btn-ghost btn-icon icon-close-btn" id="confirm-close-btn" aria-label="Close confirmation">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
         </button>
       </div>
       <div class="modal-body">
-        <p id="confirm-body" style="margin:0; font-size:14px; color:var(--ink-secondary); line-height:1.55;"></p>
+        <p class="card-sub" id="confirm-body"></p>
       </div>
-      <div class="modal-foot">
-        <button type="button" class="btn btn-outline btn-sm" id="confirm-cancel-btn">Keep Working</button>
-        <button type="button" class="btn btn-amber" style="flex:1;" id="confirm-ok-btn">Continue</button>
+      <div class="confirm-actions">
+        <button type="button" class="btn btn-secondary" id="confirm-cancel-btn">Cancel</button>
+        <button type="button" class="btn btn-primary" id="confirm-ok-btn">Continue</button>
       </div>
     </div>
   </div>
 
-  <div class="toast-region" id="toast-region" aria-live="polite"></div>
+  <!-- Quiet 38x38px Icon-Only Bug Button -->
+  <button type="button" class="bug-fab no-print" id="btnOpenBugModal" aria-label="Report an issue" data-tooltip="Report an issue">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="m8 2 1.88 1.88" />
+      <path d="M14.12 3.88 16 2" />
+      <path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1" />
+      <path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6" />
+      <path d="M12 20v-9" />
+      <path d="M6.53 9C4.6 8.8 3 7.1 3 5" />
+      <path d="M6 13H2" />
+      <path d="M3 21c0-2.1 1.7-3.9 3.8-4" />
+      <path d="M20.97 5c0 2.1-1.6 3.8-3.5 4" />
+      <path d="M22 13h-4" />
+      <path d="M17.2 17c2.1.1 3.8 1.9 3.8 4" />
+    </svg>
+  </button>
 
-  <footer class="legal-footer" id="legal-footer">
-    Syfour Prep is an independent English communication study tool for OET™ preparation. Not medical advice or clinical decision support. Not affiliated with Cambridge Boxhill Language Assessment (OET).
-  </footer>
+  <!-- Bug Report Modal (With Interactive Area Capture + Flight Recorder Context) -->
+  <div id="bugReportModal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="bugModalTitle">
+    <div class="modal-card bug-modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title" id="bugModalTitle">Report an issue or feedback</h2>
+          <p class="card-sub">Capture any part of the screen — diagnostic timeline &amp; audio telemetry attach automatically.</p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-icon icon-close-btn" id="btnCloseBugModal" aria-label="Close">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <div class="stack-sm">
+        <div>
+          <label for="bugCategorySel" class="field-label">What needs attention?</label>
+          <select id="bugCategorySel" class="select-pill" style="width: 100%;">
+            <option value="audio_mic">Audio playback or microphone issue</option>
+            <option value="scoring_ai">Scoring, safety cap, or AI coach feedback</option>
+            <option value="ui_layout">Layout overlap or mobile display bug</option>
+            <option value="broken_flow">Button didn't work / stuck screen</option>
+            <option value="clinical_content">Clinical case notes or regulator rule issue</option>
+            <option value="ux_confusing">Confusing instructions or flow</option>
+            <option value="other">Other feedback</option>
+          </select>
+        </div>
 
-  <script>window.SYFOUR_OET_CONFIG = { apiBase: "https://ybvgcmikudvsfxnpewwc.supabase.co/functions/v1/oet-prep" };</script>
-  <script type="module" src="/assets/app.js?v=20261206-studio2c"></script>
+        <div class="bug-shot-block">
+          <div id="bugScreenshotEmpty" class="bug-shot-row">
+            <button type="button" class="btn btn-soft btn-sm" id="btnSelectBugArea">Select area on screen</button>
+            <p class="card-sub bug-shot-hint">Optional — drag a box around the bug or capture the full viewport.</p>
+          </div>
+          <div id="bugScreenshotPreview" class="bug-shot-preview hidden">
+            <div class="bug-shot-thumb-wrap">
+              <img id="bugScreenshotImg" alt="Selected bug area screenshot preview" />
+            </div>
+            <div class="bug-shot-meta">
+              <span class="chip chip-blue" id="bugScreenshotMetaBadge">Selected area</span>
+              <div class="bug-shot-actions">
+                <button type="button" class="btn btn-sm btn-secondary" id="btnRetakeBugArea">Re-select</button>
+                <button type="button" class="btn btn-sm btn-ghost" id="btnRemoveBugArea">Remove</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label for="bugNoteInput" class="field-label">What happened or what would make this clearer?</label>
+          <textarea id="bugNoteInput" class="input-area" rows="3" placeholder="e.g. Listening Part A audio didn't unlock after tapping play, or Writing word counter looked off…"></textarea>
+        </div>
+
+        <details class="bug-context-accordion" id="bugContextDetails">
+          <summary>Attached diagnostic context (auto-captured — drafts &amp; passwords masked)</summary>
+          <div id="bugContextSummaryBody" class="bug-context-summary"></div>
+        </details>
+
+        <div id="bugReportStatus" class="modal-status" role="status" aria-live="polite"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="btnCancelBugModal">Cancel</button>
+          <button type="button" class="btn btn-primary" id="btnSubmitBugReport">Send report</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive Screen Area Snipper Overlay -->
+  <div id="bugSnipOverlay" class="bug-snip-overlay hidden no-print" role="dialog" aria-modal="true" aria-label="Select screen area to capture">
+    <div class="bug-snip-bar" id="bugSnipBar">
+      <span class="bug-snip-title">Drag a box over the bug (or click an element)</span>
+      <div class="bug-snip-bar-actions">
+        <button type="button" class="btn btn-sm btn-primary" id="btnSnipFullScreen">Capture full screen</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="btnSnipCancel">Cancel</button>
+      </div>
+    </div>
+    <div id="bugSnipBox" class="bug-snip-box hidden">
+      <span id="bugSnipDimPill" class="bug-snip-dim">0 &times; 0</span>
+    </div>
+  </div>
+
+  <!-- Toast Host -->
+  <div id="toastHost" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <script>window.SYFOUR_OET_CONFIG = {"apiBase":"https://ybvgcmikudvsfxnpewwc.supabase.co/functions/v1/oet-prep","audioCdnBase":"https://ybvgcmikudvsfxnpewwc.supabase.co/storage/v1/object/public/oet-prep-audio","supabaseUrl":"https://ybvgcmikudvsfxnpewwc.supabase.co","supabaseAnonKey":"sb_publishable_49spXTYibk8tX5swIMcHBQ_Gdm3vMkV","appVersion":"v2-live-1"};</script>
+  <!-- Environment Config Fallback (Preserves injected window.SYFOUR_OET_CONFIG when present) -->
+  <script>
+    (function () {
+      if (window.SYFOUR_OET_CONFIG) return;
+      var host = (window.location && window.location.hostname) || "";
+      var isLocal = !host || host === "localhost" || host === "127.0.0.1" || host === "::1";
+      window.SYFOUR_OET_CONFIG = isLocal
+        ? {
+            apiBase: "",
+            audioCdnBase: "/assets/audio",
+            appVersion: "v2"
+          }
+        : {
+            apiBase: "https://ybvgcmikudvsfxnpewwc.supabase.co/functions/v1/oet-prep",
+            audioCdnBase: "https://ybvgcmikudvsfxnpewwc.supabase.co/storage/v1/object/public/oet-prep-audio",
+            appVersion: "v2"
+          };
+    })();
+  </script>
+
+  <!-- Classic Browser Scripts in Exact Deterministic Load Order -->
+  <script src="/assets/telemetry.js?v=v2-live-1"></script>
+  <script src="/assets/audio-engine.js?v=v2-live-1"></script>
+  <script src="/assets/ui-home-profile.js?v=v2-live-1"></script>
+  <script src="/assets/ui-learn.js?v=v2-live-1"></script>
+  <script src="/assets/ui-exams-progress.js?v=v2-live-1"></script>
+  <script src="/assets/app.js?v=v2-live-1"></script>
 </body>
 </html>

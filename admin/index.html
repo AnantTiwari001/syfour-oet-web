@@ -9,7 +9,252 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" />
   <title>Syfour Prep — Beta Cohort Analytics</title>
-  <link rel="stylesheet" href="/assets/styles.css?v=20261206-studio2c" />
+  <link rel="stylesheet" href="/assets/styles.css?v=v2-live-1" />
+  <style>
+    /* Clinical Studio 2.0 Admin v2 Extensions + Mobile <380px Overflow Guard */
+    .main-wrap, .grid-2 > *, .grid-4 > *, .card, .subtest-card, .card-soft {
+      min-width: 0;
+    }
+    @media (max-width: 780px) {
+      .app-header .header-inner {
+        height: auto;
+        min-height: var(--header-h);
+        padding: 8px 12px;
+        flex-wrap: wrap;
+      }
+    }
+    .admin-section-gap {
+      margin-bottom: 16px;
+    }
+    .admin-kpi-sub {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    @media (min-width: 820px) {
+      .admin-kpi-sub {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+    }
+    .admin-mini-kpi {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      padding: 11px 14px;
+      box-shadow: var(--shadow-xs);
+      min-width: 0;
+    }
+    .admin-mini-val {
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--ink);
+      line-height: 1.2;
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Mobile-safe Lookup Form (<380px zero horizontal overflow) */
+    #inspect-lookup-form {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      max-width: 380px;
+    }
+    #inspect-learner-input {
+      min-width: 0;
+      flex: 1 1 180px;
+      width: auto;
+      min-height: 36px;
+      padding: 6px 10px;
+      font-size: 14px;
+    }
+
+    /* Conversion Funnel Strip */
+    .funnel-strip {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    @media (min-width: 720px) {
+      .funnel-strip {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+      }
+    }
+    .funnel-step {
+      background: var(--surface-soft);
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      padding: 9px 11px;
+      position: relative;
+      min-width: 0;
+    }
+    .funnel-step-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .funnel-step-val {
+      font-family: var(--font-display);
+      font-size: 19px;
+      font-weight: 800;
+      color: var(--ink);
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+    .funnel-step-pct {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--teal-dark);
+      margin-top: 1px;
+    }
+
+    /* Bug Report Thumbnails, Signal Filters & #adminBugDetailModal */
+    .admin-bug-thumb {
+      width: 76px;
+      height: 46px;
+      object-fit: cover;
+      border-radius: 7px;
+      border: 1px solid var(--line-strong);
+      background: #0f172a;
+      display: block;
+      cursor: pointer;
+    }
+    .admin-modal-xl {
+      max-width: 900px;
+    }
+    .admin-bug-shot-wrap {
+      margin: 10px 0 14px;
+      padding: 10px;
+      background: var(--surface-soft);
+      border: 1px solid var(--line);
+      border-radius: 13px;
+    }
+    .admin-bug-shot-full {
+      display: block;
+      max-width: 100%;
+      max-height: 360px;
+      margin: 6px auto 0;
+      object-fit: contain;
+      border-radius: 10px;
+      border: 1px solid var(--line-strong);
+      background: #0f172a;
+    }
+    .bug-context-summary {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    @media (min-width: 680px) {
+      .bug-context-summary {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+    .bug-ctx-kv {
+      background: var(--surface-soft);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 8px 11px;
+      font-size: 12px;
+      min-width: 0;
+      word-break: break-word;
+    }
+    .bug-ctx-kv strong {
+      display: block;
+      font-size: 10.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+    .signal-filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .signal-filter-btn {
+      min-height: 30px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line-strong);
+      background: var(--surface);
+      color: var(--ink-secondary);
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .signal-filter-btn.active {
+      background: var(--teal-soft);
+      border-color: var(--teal);
+      color: var(--teal-dark);
+    }
+
+    /* Student Recording Playback Cards */
+    .rec-player-card {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      background: var(--surface-soft);
+      margin-bottom: 8px;
+    }
+    .rec-audio-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .rec-audio {
+      flex: 1 1 220px;
+      min-width: 0;
+      height: 36px;
+      max-width: 100%;
+    }
+    .rec-inline-audio {
+      width: 100%;
+      max-width: 320px;
+      height: 32px;
+      margin-top: 4px;
+    }
+    .admin-subtabs {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 3px;
+    }
+    .admin-subtab {
+      min-height: 30px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .admin-subtab.active {
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: var(--shadow-xs);
+    }
+  </style>
 </head>
 <body>
   <header class="app-header">
@@ -22,22 +267,40 @@
         </div>
         <div>
           <div class="brand-title">Syfour Prep — Beta Cohort Admin</div>
-          <div class="brand-sub">Live Cohort Outcomes, AI Latency Telemetry &amp; Student Inspector</div>
+          <div class="brand-sub">Live Cohort Outcomes, Conversion Funnels, Bug Signals &amp; Student Inspector</div>
         </div>
       </div>
-      <div class="row">
+      <div class="row" style="flex-wrap:wrap; justify-content:flex-end;">
         <a href="/" class="btn btn-outline btn-sm" style="text-decoration:none;">&larr; Student App</a>
         <button class="btn btn-primary btn-sm" id="btn-refresh">Refresh</button>
         <button class="btn btn-outline btn-sm" id="btn-export">Export JSON</button>
+        <button class="btn btn-outline btn-sm" id="btn-export-root-lab">Export Root Lab JSON</button>
       </div>
     </div>
   </header>
 
   <main class="main-wrap">
     <div id="admin-alert"></div>
-    <div class="grid-4" id="kpi-grid" style="margin-bottom:16px;"></div>
+    <div class="grid-4" id="kpi-grid" style="margin-bottom:12px;"></div>
+    <div class="admin-kpi-sub" id="kpi-tel-grid"></div>
 
-    <div class="grid-2">
+    <!-- Daily Conversion & ?flow= Campaign Funnel -->
+    <div class="card admin-section-gap" id="funnel-card">
+      <div class="row-between" style="flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+        <div>
+          <h2 class="section-title" style="margin:0;">Daily Conversion &amp; <code>?flow=</code> Campaign Funnel</h2>
+          <div class="muted small">Visitors &rarr; Onboarding &rarr; First Studio Drill &rarr; Exam Start &rarr; Completed &rarr; Account Linked, segmented by <code>acquisition_flow</code>.</div>
+        </div>
+        <div class="admin-subtabs" role="tablist" aria-label="Funnel view mode">
+          <button type="button" class="admin-subtab active" data-funnel-view="flow" id="funnel-tab-flow">By ?flow= Campaign</button>
+          <button type="button" class="admin-subtab" data-funnel-view="daily" id="funnel-tab-daily">Daily (NPT)</button>
+        </div>
+      </div>
+      <div id="funnel-stage-strip"></div>
+      <div class="table-wrap" id="funnel-table"></div>
+    </div>
+
+    <div class="grid-2 admin-section-gap">
       <div class="card">
         <h2 class="section-title" style="margin-bottom:10px;">Exam Performance by Sub-Test</h2>
         <div class="table-wrap" id="subtest-table"></div>
@@ -48,7 +311,7 @@
       </div>
     </div>
 
-    <div class="grid-2">
+    <div class="grid-2 admin-section-gap">
       <div class="card">
         <div class="row-between" style="margin-bottom:10px;">
           <div>
@@ -69,20 +332,73 @@
       </div>
     </div>
 
-    <div class="card">
+    <!-- Root 14.25.0 Learning Intelligence Health -->
+    <div class="card admin-section-gap" id="root-learning-health-card">
+      <div class="row-between" style="flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+        <div>
+          <h2 class="section-title" style="margin:0;">Root Learning Intelligence Health</h2>
+          <div class="muted small">Held-out 7d+ retention (<code>learned</code> vs <code>held</code>), <code>wheel_spinning</code> trace signals, psychometric <code>itemFlags</code>, <code>compareGains</code>, and <code>guessingUnstated</code> integrity.</div>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-card-export-root-lab">Export Root Lab JSON</button>
+      </div>
+      <div id="root-health-kpis" class="admin-kpi-sub" style="margin-bottom:12px;"></div>
+      <div class="grid-2">
+        <div>
+          <h3 class="section-title" style="font-size:14px; margin:0 0 8px;">Item Psychometric Flags (<code>itemFlags</code>)</h3>
+          <div class="table-wrap" id="root-item-flags-table"></div>
+        </div>
+        <div>
+          <h3 class="section-title" style="font-size:14px; margin:0 0 8px;">Consented Experiment Gains (<code>compareGains</code>)</h3>
+          <div class="table-wrap" id="root-compare-gains-table"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Submitted Bug Reports -->
+    <div class="card admin-section-gap">
+      <div class="row-between" style="flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <div>
+          <h2 class="section-title" style="margin:0;">Submitted Bug Reports</h2>
+          <div class="muted small">Tester feedback with cropped <code>dom_svg</code> screenshot previews, <code>selectionContext</code>, and full flight recorder.</div>
+        </div>
+        <span class="pill neutral" id="bug-reports-badge">0 reports</span>
+      </div>
+      <div class="table-wrap" id="bug-reports-table"></div>
+    </div>
+
+    <!-- Automated Bug-Hunter Signals Feed -->
+    <div class="card admin-section-gap">
+      <div class="row-between" style="flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+        <div>
+          <h2 class="section-title" style="margin:0;">Automated Bug-Hunter Signals</h2>
+          <div class="muted small">Client detectors: horizontal overflows, raw ID text leaks, audio/mic collisions, rage/dead clicks, stuck busy states &amp; JS errors.</div>
+        </div>
+        <div class="signal-filter-bar" id="signal-filter-bar">
+          <button type="button" class="signal-filter-btn active" data-signal-filter="all">All</button>
+          <button type="button" class="signal-filter-btn" data-signal-filter="layout">Overflow &amp; SVG</button>
+          <button type="button" class="signal-filter-btn" data-signal-filter="text_leak">Text Leaks</button>
+          <button type="button" class="signal-filter-btn" data-signal-filter="audio">Audio &amp; Mic</button>
+          <button type="button" class="signal-filter-btn" data-signal-filter="ux">Clicks &amp; Busy</button>
+          <button type="button" class="signal-filter-btn" data-signal-filter="errors">JS Errors</button>
+        </div>
+      </div>
+      <div class="table-wrap" id="bug-signals-table"></div>
+    </div>
+
+    <div class="card admin-section-gap">
       <h2 class="section-title">Top Recurring Student Mistakes (Mistake Clinic)</h2>
       <div class="muted small" style="margin-bottom:12px;">Highest-frequency gaps across your beta cohort — prioritize these in future drills and coaching.</div>
       <div class="table-wrap" id="mistakes-table"></div>
     </div>
 
     <div class="card">
-      <div class="row-between" style="margin-bottom:12px; gap:12px;">
-        <div>
+      <div class="row-between" style="flex-wrap:wrap; margin-bottom:12px; gap:12px;">
+        <div style="min-width:0; flex:1 1 260px;">
           <h2 class="section-title" style="margin:0;">Registered Student Roster &amp; Inspector</h2>
-          <div class="muted small">Click Inspect on any student or look up a guest ID (<code>gst_…</code>) to audit attempts, safety caps, drills &amp; AI spend.</div>
+          <div class="muted small">Click Inspect on any student or look up a guest ID (<code>gst_…</code>) to audit attempts, safety caps, drills, voice recordings &amp; AI spend.</div>
         </div>
-        <form id="inspect-lookup-form" class="row" style="gap:8px; flex-wrap:nowrap;">
-          <input type="text" id="inspect-learner-input" placeholder="Lookup learner ID (e.g. gst_…)" style="width:220px; min-height:36px; padding:6px 10px;" />
+        <form id="inspect-lookup-form">
+          <input type="text" id="inspect-learner-input" placeholder="Lookup learner ID (e.g. gst_…)" />
           <button type="submit" class="btn btn-outline btn-sm">Inspect ID</button>
         </form>
       </div>
@@ -90,11 +406,11 @@
     </div>
   </main>
 
-  <!-- Student Attempt & Telemetry Inspector Modal -->
+  <!-- Student Attempt, Voice Recording & Telemetry Inspector Modal -->
   <div class="modal-backdrop" id="inspect-modal" aria-hidden="true">
     <div class="modal-card admin-modal-wide" role="dialog" aria-modal="true" aria-labelledby="inspect-modal-title">
       <div class="modal-head">
-        <div>
+        <div style="min-width:0;">
           <h3 style="margin:0; font-size:17px; font-family:var(--font-display);" id="inspect-modal-title">Student Attempt Inspector</h3>
           <div class="muted small" id="inspect-modal-sub" style="margin-top:2px;">Loading learner dossier…</div>
         </div>
@@ -107,13 +423,35 @@
     </div>
   </div>
 
-  <script>window.SYFOUR_OET_CONFIG = { apiBase: "https://ybvgcmikudvsfxnpewwc.supabase.co/functions/v1/oet-prep" };</script>
+  <!-- Bug Report Flight-Recorder Detail Modal (#adminBugDetailModal) -->
+  <div class="modal-backdrop" id="adminBugDetailModal" aria-hidden="true">
+    <div class="modal-card admin-modal-xl" role="dialog" aria-modal="true" aria-labelledby="adminBugDetailTitle">
+      <div class="modal-head">
+        <div style="min-width:0;">
+          <div class="meta-eyebrow" id="adminBugDetailKicker">Bug Report</div>
+          <h3 style="margin:2px 0 0; font-size:17px; font-family:var(--font-display);" id="adminBugDetailTitle">Flight Recorder Detail</h3>
+        </div>
+        <button class="icon-btn" id="btnCloseAdminBugModal" type="button" aria-label="Close bug report detail">&times;</button>
+      </div>
+      <div class="modal-body" id="adminBugDetailBody"></div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline btn-sm" id="btnDoneAdminBugModal" style="margin-left:auto;">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>window.SYFOUR_OET_CONFIG = {"apiBase":"https://ybvgcmikudvsfxnpewwc.supabase.co/functions/v1/oet-prep","audioCdnBase":"https://ybvgcmikudvsfxnpewwc.supabase.co/storage/v1/object/public/oet-prep-audio","appVersion":"v2-live-1"};</script>
   <script type="module">
     const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
     let lastData = null;
+    let lastTelemetry = null;
+    let normalizedBugs = [];
+    let allSignals = [];
+    let activeFunnelTab = "flow";
+    let activeSignalFilter = "all";
 
     const initialParams = new URLSearchParams(window.location.search);
-    const adminSecret = initialParams.get("secret") || "";
+    let adminSecret = initialParams.get("secret") || "";
     if (adminSecret && window.history?.replaceState) {
       initialParams.delete("secret");
       const cleanQs = initialParams.toString();
@@ -139,31 +477,283 @@
       if (!iso) return "—";
       try {
         const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return String(iso).slice(0, 16);
         return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
       } catch {
         return String(iso).slice(0, 16);
       }
     }
 
+    function shortClock(iso) {
+      if (!iso) return "—";
+      const s = String(iso);
+      const tIdx = s.indexOf("T");
+      if (tIdx !== -1 && s.length >= tIdx + 9) return s.slice(tIdx + 1, tIdx + 9);
+      return shortTime(iso);
+    }
+
+    function safeMediaUrl(raw) {
+      if (typeof raw !== "string") return "";
+      const u = raw.trim();
+      if (!u) return "";
+      if (/^https?:\/\//i.test(u) || u.startsWith("/")) return u;
+      if (/^data:image\/(?:png|jpeg|jpg|webp);base64,[a-z0-9+/=]+$/i.test(u)) return u;
+      return "";
+    }
+
+    function safeAudioUrl(raw) {
+      if (typeof raw !== "string") return "";
+      const u = raw.trim();
+      if (!u) return "";
+      if (/^https?:\/\//i.test(u) || u.startsWith("/") || u.startsWith("blob:")) return u;
+      return "";
+    }
+
     function authHeaders() {
       return adminSecret ? { "x-admin-secret": adminSecret } : {};
+    }
+
+    async function fetchJsonOptional(path) {
+      try {
+        const res = await fetch(`${API_BASE}${path}`, { headers: authHeaders() });
+        if (!res.ok) return null;
+        return await res.json();
+      } catch {
+        return null;
+      }
     }
 
     async function load() {
       const alertEl = document.getElementById("admin-alert");
       alertEl.innerHTML = "";
       try {
-        const res = await fetch(`${API_BASE}/api/v1/admin/overview`, { headers: authHeaders() });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.message || `HTTP ${res.status}`);
+        const [overviewRes, telData] = await Promise.all([
+          fetch(`${API_BASE}/api/v1/admin/overview`, { headers: authHeaders() }),
+          fetchJsonOptional("/api/v1/admin/telemetry")
+        ]);
+        const data = await overviewRes.json().catch(() => ({}));
+        if (!overviewRes.ok) {
+          const msg = data.message || `HTTP ${overviewRes.status}`;
+          if (overviewRes.status === 401 || overviewRes.status === 403) {
+            alertEl.innerHTML = `
+              <div class="alert alert-red">
+                <div style="margin-bottom:8px;"><strong>Admin Authorization Required:</strong> ${esc(msg)}</div>
+                <form id="admin-reauth-form" class="row" style="gap:8px; flex-wrap:wrap;">
+                  <input type="password" id="admin-reauth-input" placeholder="Enter admin secret…" style="max-width:260px; min-height:36px;" />
+                  <button type="submit" class="btn btn-primary btn-sm">Unlock Console</button>
+                </form>
+              </div>
+            `;
+            document.getElementById("admin-reauth-form")?.addEventListener("submit", (ev) => {
+              ev.preventDefault();
+              const val = (document.getElementById("admin-reauth-input")?.value || "").trim();
+              if (val) {
+                adminSecret = val;
+                load();
+              }
+            });
+            return;
+          }
+          throw new Error(msg);
+        }
         lastData = data;
-        render(data);
+        lastTelemetry = telData || data.telemetry || null;
+        render(data, lastTelemetry);
       } catch (err) {
         alertEl.innerHTML = `<div class="alert alert-red">${esc(err.message)}</div>`;
       }
     }
 
-    function render(d) {
+    // ---------- Normalization Helpers (v1/v2 Backend Parity) ----------
+
+    function extractFunnelModels(d, tel) {
+      const rawFlow =
+        d.flowFunnel ?? d.campaignFunnel ?? d.funnelByFlow ?? d.byAcquisitionFlow ??
+        tel?.flowFunnel ?? tel?.campaignFunnel ?? tel?.funnelByFlow ?? tel?.byAcquisitionFlow ?? null;
+
+      let flowRows = [];
+      if (Array.isArray(rawFlow)) {
+        flowRows = rawFlow.map((r) => normalizeFunnelRow(r, r.acquisition_flow ?? r.acquisitionFlow ?? r.flow ?? r.entryFlow ?? "direct"));
+      } else if (rawFlow && typeof rawFlow === "object") {
+        flowRows = Object.entries(rawFlow).map(([flowKey, val]) => normalizeFunnelRow(val || {}, flowKey));
+      }
+
+      const rawDaily =
+        d.dailyFunnel ?? d.funnel ?? tel?.dailyFunnel ?? tel?.funnel ?? [];
+      const dailyRows = Array.isArray(rawDaily)
+        ? rawDaily.map((r) => normalizeFunnelRow(r, r.acquisition_flow ?? r.acquisitionFlow ?? r.flow ?? null))
+        : [];
+
+      // If daily rows include acquisition_flow breakdown and no separate flowRows were provided, derive flowRows
+      if (flowRows.length === 0 && dailyRows.some((r) => r.flow)) {
+        const byFlowMap = new Map();
+        for (const r of dailyRows) {
+          const fk = r.flow || "direct";
+          const cur = byFlowMap.get(fk) || {
+            label: fk,
+            flow: fk,
+            visitors: 0,
+            onboarding: 0,
+            firstDrill: 0,
+            examStart: 0,
+            completed: 0,
+            accountLinked: 0,
+            errors: 0
+          };
+          cur.visitors += r.visitors;
+          cur.onboarding += r.onboarding;
+          cur.firstDrill += r.firstDrill;
+          cur.examStart += r.examStart;
+          cur.completed += r.completed;
+          cur.accountLinked += r.accountLinked;
+          cur.errors += r.errors;
+          byFlowMap.set(fk, cur);
+        }
+        flowRows = Array.from(byFlowMap.values());
+      }
+
+      const sumSource = flowRows.length ? flowRows : dailyRows;
+      let totals;
+      if (sumSource.length) {
+        totals = sumSource.reduce(
+          (acc, r) => {
+            acc.visitors += r.visitors;
+            acc.onboarding += r.onboarding;
+            acc.firstDrill += r.firstDrill;
+            acc.examStart += r.examStart;
+            acc.completed += r.completed;
+            acc.accountLinked += r.accountLinked;
+            return acc;
+          },
+          { visitors: 0, onboarding: 0, firstDrill: 0, examStart: 0, completed: 0, accountLinked: 0 }
+        );
+      } else {
+        const s = tel?.summary || d.funnelSummary || {};
+        totals = {
+          visitors: Number(s.visitors ?? s.totalLearners ?? d.totalLearners ?? 0),
+          onboarding: Number(s.onboardingComplete ?? s.onboarding ?? d.registeredStudents ?? 0),
+          firstDrill: Number(s.firstStudioDrill ?? s.firstDrill ?? (d.totalDrills > 0 ? Math.min(d.totalLearners, d.totalDrills) : 0)),
+          examStart: Number(s.examsStarted ?? s.examStart ?? d.totalAttempts ?? 0),
+          completed: Number(s.examsCompleted ?? s.completed ?? d.totalAttempts ?? 0),
+          accountLinked: Number(s.authenticatedAccounts ?? s.accountLinked ?? d.registeredStudents ?? 0)
+        };
+      }
+      return { flowRows, dailyRows, totals };
+    }
+
+    function normalizeFunnelRow(r, flowName) {
+      const label = r.day_npt ?? r.day ?? r.date ?? flowName ?? "direct";
+      const visitors = Number(r.visitors ?? r.sessions ?? r.visits ?? r.totalLearners ?? 0);
+      const onboarding = Number(r.onboarding ?? r.onboarding_complete ?? r.onboarded ?? r.opened_learn ?? 0);
+      const firstDrill = Number(r.first_drill ?? r.first_studio_drill ?? r.firstDrill ?? r.did_learn_check ?? 0);
+      const examStart = Number(r.exam_start ?? r.started_exam ?? r.examStart ?? r.exams_started ?? 0);
+      const completed = Number(r.completed ?? r.exam_completed ?? r.completed_exam ?? r.exams_completed ?? 0);
+      const accountLinked = Number(r.account_linked ?? r.accountLinked ?? r.linked_accounts ?? r.registered ?? r.authenticated ?? 0);
+      const errors = Number(r.sessions_with_errors ?? r.errors ?? 0);
+      return {
+        label: String(label),
+        flow: flowName ? String(flowName) : null,
+        visitors,
+        onboarding,
+        firstDrill,
+        examStart,
+        completed,
+        accountLinked,
+        errors
+      };
+    }
+
+    function normalizeBugRow(row) {
+      const p = row?.payload && typeof row.payload === "object" ? row.payload : (row || {});
+      const fr = p.flightRecorder && typeof p.flightRecorder === "object" ? p.flightRecorder : (row?.flightRecorder || {});
+      const env = fr.environment || {};
+      const shotUrl = safeMediaUrl(p.screenshotUrl || row?.screenshotUrl || "");
+      const flow = p.entryFlow || p.acquisitionFlow || fr.entryFlow || row?.acquisition_flow || row?.flow || "direct";
+      const flowTrack = p.flowTrack || fr.flowTrack || (flow === "bundle" ? "bundle" : flow === "direct" ? "direct" : "feature");
+      return {
+        raw: row,
+        reportId: p.reportId || row?.id || "",
+        learnerId: row?.student_id || row?.learner_id || row?.studentId || row?.learnerId || p.learnerId || p.studentId || "guest",
+        createdAt: row?.created_at || row?.createdAt || p.createdAt || p.t || "",
+        view: row?.view || p.view || fr.view || "unknown",
+        studio: p.studio || fr.studio || "",
+        flow,
+        flowTrack,
+        deviceClass: row?.ua_class || row?.uaClass || row?.deviceClass || p.deviceClass || "—",
+        vw: p.vw || env.vw || null,
+        vh: p.vh || env.vh || null,
+        dpr: p.dpr || env.dpr || null,
+        category: p.category || row?.category || "other",
+        note: p.note || row?.note || p.message || "—",
+        screenshotUrl: shotUrl,
+        screenshotMeta: p.screenshotMeta || row?.screenshotMeta || {},
+        selectionContext: p.selectionContext || row?.selectionContext || null,
+        appStateSnapshot: p.appStateSnapshot || row?.appStateSnapshot || null,
+        lastToast: p.lastToast || "",
+        hash: p.hash || fr.hash || "",
+        appVersion: p.appVersion || fr.appVersion || "oet-v2",
+        exam: p.exam || fr.exam || null,
+        flightRecorder: fr
+      };
+    }
+
+    function normalizeSignalRow(row) {
+      const p = row?.payload && typeof row.payload === "object" ? row.payload : (row || {});
+      const kind = String(row?.kind || row?.k || p.kind || "signal");
+      const reason = String(p.reason || "");
+      let group = "errors";
+      if (kind === "layout_anomaly" || reason === "horizontal_overflow" || reason === "collapsed_svg") group = "layout";
+      else if (kind === "text_leak_anomaly") group = "text_leak";
+      else if (kind.includes("audio") || kind.includes("media") || kind.includes("recorder") || kind.includes("mic")) group = "audio";
+      else if (kind === "rage_click" || kind === "dead_click" || kind === "stuck_busy") group = "ux";
+
+      const badgeClass =
+        kind === "audio_mic_collision" || kind === "js_error" || kind === "unhandled_rejection" || kind === "unhandledrejection" || kind === "text_leak_anomaly"
+          ? "red"
+          : kind === "stuck_busy" || kind === "layout_anomaly" || kind === "rage_click" || kind === "audio_stalled"
+            ? "amber"
+            : "blue";
+
+      const tgt = p.target && typeof p.target === "object"
+        ? [p.target.tag, p.target.id ? `#${p.target.id}` : "", p.target.cls ? `.${String(p.target.cls).split(" ")[0]}` : ""].filter(Boolean).join("")
+        : "";
+      let detail = "";
+      if (reason === "horizontal_overflow") {
+        detail = `Overflow +${p.overflowPx ?? "?"}px${tgt ? ` on ${tgt}` : ""}`;
+      } else if (reason === "collapsed_svg") {
+        detail = `Collapsed SVG ${p.w ?? 0}×${p.h ?? 0}${tgt ? ` (${tgt})` : ""}`;
+      } else if (kind === "text_leak_anomaly") {
+        detail = `${p.leakType || "leak"}: "${String(p.text || "").slice(0, 75)}"`;
+      } else if (kind === "stuck_busy") {
+        const sec = p.stuckMs ? `${(Number(p.stuckMs) / 1000).toFixed(1)}s` : ">15s";
+        detail = `Stuck ${sec}${tgt ? ` on ${tgt}` : ""}`;
+      } else if (kind === "rage_click") {
+        detail = `${p.clicks ?? 3}+ rapid clicks${tgt ? ` on ${tgt}` : ""}`;
+      } else if (kind === "dead_click") {
+        detail = `Unresponsive click${p.reason ? ` (${p.reason})` : ""}${tgt ? ` on ${tgt}` : ""}`;
+      } else {
+        detail = String(p.message || p.error || reason || p.src || tgt || "Detected anomaly");
+      }
+
+      return {
+        raw: row,
+        kind,
+        reason,
+        label: reason && kind === "layout_anomaly" ? reason : kind,
+        group,
+        badgeClass,
+        view: row?.view || p.view || "—",
+        studio: p.studio || "",
+        learnerId: row?.student_id || row?.learner_id || row?.studentId || row?.learnerId || p.learnerId || p.studentId || "guest",
+        deviceClass: row?.ua_class || row?.uaClass || "—",
+        detail: detail.slice(0, 120),
+        createdAt: row?.created_at || row?.createdAt || p.at || p.t || ""
+      };
+    }
+
+    // ---------- Main Render ----------
+
+    function render(d, tel) {
       const avgDelta = Number(d.writingRewriteStats?.avgDelta ?? 0);
       const deltaText = (d.writingRewriteStats?.revisions ?? 0) > 0
         ? (avgDelta >= 0 ? `+${avgDelta} pts` : `${avgDelta} pts`)
@@ -194,6 +784,43 @@
           <div class="muted small tabular">Avg NPR ${d.avgNprPerLearner}/learner · $${Number(d.spend?.totalUsd ?? 0).toFixed(4)}</div>
         </div>
       `;
+
+      // Prepare telemetry arrays
+      const rawBugs = d.bugReports ?? d.testerFeedback ?? tel?.bugReports ?? tel?.testerFeedback ?? [];
+      normalizedBugs = Array.isArray(rawBugs) ? rawBugs.map(normalizeBugRow) : [];
+      const rawSignals = d.bugSignals ?? tel?.bugSignals ?? d.anomalies ?? [];
+      allSignals = Array.isArray(rawSignals) ? rawSignals.map(normalizeSignalRow) : [];
+
+      const funnelModel = extractFunnelModels(d, tel);
+      const tSum = tel?.summary || d.telemetrySummary || {};
+      const errSigCount = tSum.activeErrorSignatures ?? (tel?.errors?.length ?? d.telemetryErrors?.length ?? 0);
+      const linkPct = funnelModel.totals.visitors > 0
+        ? Math.round((funnelModel.totals.accountLinked / funnelModel.totals.visitors) * 100)
+        : 0;
+
+      document.getElementById("kpi-tel-grid").innerHTML = `
+        <div class="admin-mini-kpi">
+          <div class="muted small">Submitted Bug Reports</div>
+          <div class="admin-mini-val" style="color:${normalizedBugs.length > 0 ? "var(--blue)" : "var(--ink)"};">${normalizedBugs.length}</div>
+        </div>
+        <div class="admin-mini-kpi">
+          <div class="muted small">Auto Bug-Hunter Signals</div>
+          <div class="admin-mini-val" style="color:${allSignals.length > 0 ? "var(--amber)" : "var(--green)"};">${allSignals.length}</div>
+        </div>
+        <div class="admin-mini-kpi">
+          <div class="muted small">Active Error Signatures</div>
+          <div class="admin-mini-val" style="color:${errSigCount > 0 ? "var(--red)" : "var(--green)"};">${errSigCount}</div>
+        </div>
+        <div class="admin-mini-kpi">
+          <div class="muted small">Visitor &rarr; Linked Rate</div>
+          <div class="admin-mini-val">${linkPct}% <span class="muted small">(${funnelModel.totals.accountLinked}/${funnelModel.totals.visitors})</span></div>
+        </div>
+      `;
+
+      renderFunnelPanel(funnelModel);
+      renderRootLearningHealth(d, tel);
+      renderBugReportsTable();
+      renderBugSignalsTable();
 
       document.getElementById("subtest-table").innerHTML = `
         <table class="data-table">
@@ -235,7 +862,10 @@
         }
       `;
 
-      const purposes = Object.entries(d.spend?.byPurpose || {}).sort((a, b) => (b[1].npr ?? 0) - (a[1].npr ?? 0));
+      // FIXED Wave 1 Bug: read `stat.costNpr ?? stat.npr ?? 0` (backend emits `costNpr`)
+      const purposes = Object.entries(d.spend?.byPurpose || {}).sort(
+        (a, b) => Number(b[1].costNpr ?? b[1].npr ?? 0) - Number(a[1].costNpr ?? a[1].npr ?? 0)
+      );
       document.getElementById("purpose-table").innerHTML = purposes.length
         ? `<table class="data-table">
              <thead><tr><th>Purpose</th><th>Calls</th><th>Avg / P95</th><th>Cost (NPR)</th></tr></thead>
@@ -243,15 +873,16 @@
                ${purposes.map(([purpose, stat]) => {
                  const barPct = stat.avgLatencyMs ? Math.min(100, Math.round((stat.avgLatencyMs / 5000) * 100)) : 0;
                  const cls = latencyClass(stat.avgLatencyMs);
+                 const nprVal = Number(stat.costNpr ?? stat.npr ?? 0);
                  return `
                    <tr>
                      <td><code class="small">${esc(purpose)}</code></td>
-                     <td class="tabular">${stat.calls}</td>
+                     <td class="tabular">${stat.calls}${stat.failed ? ` <span class="pill red">${stat.failed} err</span>` : ""}</td>
                      <td class="tabular">
                        <div>${esc(fmtMs(stat.avgLatencyMs))} <span class="muted small">/ ${esc(fmtMs(stat.p95LatencyMs))}</span></div>
                        <div class="latency-bar-track"><div class="latency-bar-fill ${cls}" style="width:${barPct}%"></div></div>
                      </td>
-                     <td class="tabular"><strong>NPR ${Number(stat.npr ?? 0).toFixed(2)}</strong></td>
+                     <td class="tabular"><strong>NPR ${nprVal.toFixed(2)}</strong></td>
                    </tr>
                  `;
                }).join("")}
@@ -286,8 +917,8 @@
              <tbody>
                ${d.topMistakes.map((m) => `
                  <tr>
-                   <td><span class="pill">${esc(m.subtest.toUpperCase())}</span></td>
-                   <td>${esc(m.mistakeType.replace(/_/g, " "))}</td>
+                   <td><span class="pill">${esc(String(m.subtest || "").toUpperCase())}</span></td>
+                   <td>${esc(String(m.mistakeType || "").replace(/_/g, " "))}</td>
                    <td>${esc(m.prompt)}</td>
                    <td class="tabular"><strong>${m.totalSeen}x</strong></td>
                    <td class="tabular">${m.openCount}</td>
@@ -322,6 +953,507 @@
       });
     }
 
+    function renderFunnelPanel(model) {
+      const t = model.totals;
+      const pctOf = (n, base) => (base > 0 ? `${Math.round((n / base) * 100)}%` : "—");
+      const stages = [
+        { label: "Visitors", val: t.visitors, pct: "100%" },
+        { label: "Onboarding", val: t.onboarding, pct: pctOf(t.onboarding, t.visitors) },
+        { label: "First Drill", val: t.firstDrill, pct: pctOf(t.firstDrill, t.visitors) },
+        { label: "Exam Start", val: t.examStart, pct: pctOf(t.examStart, t.visitors) },
+        { label: "Completed", val: t.completed, pct: pctOf(t.completed, t.visitors) },
+        { label: "Linked Acct", val: t.accountLinked, pct: pctOf(t.accountLinked, t.visitors) }
+      ];
+
+      document.getElementById("funnel-stage-strip").innerHTML = `
+        <div class="funnel-strip">
+          ${stages.map((st) => `
+            <div class="funnel-step">
+              <div class="funnel-step-label">${esc(st.label)}</div>
+              <div class="funnel-step-val">${st.val}</div>
+              <div class="funnel-step-pct tabular">${esc(st.pct)} of visitors</div>
+            </div>
+          `).join("")}
+        </div>
+      `;
+
+      const rows = activeFunnelTab === "flow" ? model.flowRows : model.dailyRows;
+      const firstCol = activeFunnelTab === "flow" ? "Acquisition Flow (?flow=)" : "Day (NPT)";
+      document.getElementById("funnel-table").innerHTML = rows.length
+        ? `<table class="data-table">
+             <thead>
+               <tr>
+                 <th>${esc(firstCol)}</th>
+                 <th>Visitors</th>
+                 <th>Onboarding</th>
+                 <th>First Drill</th>
+                 <th>Exam Start</th>
+                 <th>Completed</th>
+                 <th>Account Linked</th>
+                 <th>Conv %</th>
+               </tr>
+             </thead>
+             <tbody>
+               ${rows.map((r) => `
+                 <tr>
+                   <td>${activeFunnelTab === "flow" ? `<code>${esc(r.label)}</code>` : `<strong class="tabular">${esc(r.label)}</strong>`}</td>
+                   <td class="tabular">${r.visitors}</td>
+                   <td class="tabular">${r.onboarding}</td>
+                   <td class="tabular">${r.firstDrill}</td>
+                   <td class="tabular">${r.examStart}</td>
+                   <td class="tabular">${r.completed}</td>
+                   <td class="tabular">${r.accountLinked}</td>
+                   <td class="tabular"><span class="pill ${r.visitors > 0 && (r.completed / r.visitors) >= 0.25 ? "green" : "neutral"}">${pctOf(r.completed, r.visitors)}</span></td>
+                 </tr>
+               `).join("")}
+             </tbody>
+           </table>`
+        : `<div class="muted small">No ${activeFunnelTab === "flow" ? "campaign ?flow=" : "daily"} funnel rows logged yet.</div>`;
+    }
+
+    function renderRootLearningHealth(d, tel) {
+      const rlh = d.rootLearningHealth ?? d.rootLab ?? tel?.rootLearningHealth ?? tel?.rootLab ?? {};
+      const lh = rlh.learningHealth && typeof rlh.learningHealth === "object" ? rlh.learningHealth : rlh;
+      const kpisEl = document.getElementById("root-health-kpis");
+      const flagsEl = document.getElementById("root-item-flags-table");
+      const gainsEl = document.getElementById("root-compare-gains-table");
+      if (!kpisEl || !flagsEl || !gainsEl) return;
+
+      const standingCounts = rlh.standingCounts ?? rlh.learnedVsHeld ?? lh.standingCounts ?? {};
+      const learnedCount = Number(lh.learnedCount ?? standingCounts.learned ?? lh.learned ?? 0);
+      const heldCount = Number(lh.heldCount ?? standingCounts.held ?? lh.held ?? 0);
+      const onTrackCount = Number(lh.onTrackCount ?? standingCounts.onTrack ?? standingCounts.on_track ?? lh.onTrack ?? 0);
+      const unsteadyCount = Number(lh.unsteadyCount ?? standingCounts.unsteady ?? lh.unsteady ?? 0);
+      const toCheckCount = Number(lh.toCheckCount ?? standingCounts.toCheck ?? standingCounts.to_check ?? lh.toCheck ?? 0);
+
+      const traceList = Array.isArray(rlh.traceSignals ?? lh.traceSignals) ? (rlh.traceSignals ?? lh.traceSignals) : [];
+      const wheelSpinCount = Number(
+        lh.wheelSpinning ??
+          lh.wheelSpinningCount ??
+          lh.wheel_spinning ??
+          traceList.filter((t) => t.signal === "wheel_spinning").length ??
+          0
+      );
+      const guessingUnstated = Number(lh.guessingUnstated ?? lh.guessing_unstated ?? 0);
+      const mapFit = rlh.mapFit ?? null;
+      const mapFitText = mapFit
+        ? (mapFit.passed || mapFit.passes || mapFit.fit || mapFit.ok ? "Pass" : "Review") +
+          (typeof mapFit.score === "number" ? ` (${Number(mapFit.score).toFixed(2)})` : "")
+        : "Pending";
+      const consented = Number(rlh.consentedLearners ?? rlh.researchConsentCount ?? 0);
+
+      kpisEl.innerHTML = `
+        <div class="admin-mini-kpi">
+          <div class="muted small">Learned vs. Held (7d+)</div>
+          <div class="admin-mini-val">${learnedCount} <span class="muted small">/</span> <span style="color:var(--teal-dark);">${heldCount} held</span></div>
+          <div class="muted small tabular">on track: ${onTrackCount} · unsteady: ${unsteadyCount} · check: ${toCheckCount}</div>
+        </div>
+        <div class="admin-mini-kpi">
+          <div class="muted small">Wheel-Spinning Signals</div>
+          <div class="admin-mini-val" style="color:${wheelSpinCount > 0 ? "var(--amber)" : "var(--green)"};">${wheelSpinCount}</div>
+          <div class="muted small tabular">${traceList.length ? `${traceList.length} total trace signals` : "10+ tries w/o 3-in-a-row"}</div>
+        </div>
+        <div class="admin-mini-kpi">
+          <div class="muted small"><code>guessingUnstated</code> Rows</div>
+          <div class="admin-mini-val" style="color:${guessingUnstated > 0 ? "var(--amber)" : "var(--green)"};">${guessingUnstated}</div>
+          <div class="muted small">${guessingUnstated === 0 ? "Compliant with GUIDELINES §3" : "Items missing explicit chance floor"}</div>
+        </div>
+        <div class="admin-mini-kpi">
+          <div class="muted small">Map Fit &amp; Lab Consent</div>
+          <div class="admin-mini-val">${esc(mapFitText)}</div>
+          <div class="muted small tabular">${consented} consented learner${consented === 1 ? "" : "s"}</div>
+        </div>
+      `;
+
+      const flagSrc = rlh.itemFlags ?? rlh.itemQuality;
+      const rawFlags = Array.isArray(flagSrc)
+        ? flagSrc
+        : flagSrc && typeof flagSrc === "object"
+          ? Object.entries(flagSrc).map(([item, val]) => ({ item, ...(val || {}) }))
+          : [];
+      const sortedFlags = [...rawFlags].sort((a, b) => (b.flags?.length ?? 0) - (a.flags?.length ?? 0) || (b.n ?? 0) - (a.n ?? 0));
+
+      flagsEl.innerHTML = sortedFlags.length
+        ? `<table class="data-table">
+             <thead><tr><th>Item</th><th>n</th><th>Facility</th><th>Discrim.</th><th>Flags</th></tr></thead>
+             <tbody>
+               ${sortedFlags.slice(0, 20).map((it) => {
+                 const flags = Array.isArray(it.flags) ? it.flags : [];
+                 const flagPills = flags.length
+                   ? flags.map((f) => `<span class="pill ${f.code === "separates_backwards" ? "red" : "amber"}">${esc(f.code)}</span>`).join(" ")
+                   : it.checked
+                     ? `<span class="pill green">checked OK</span>`
+                     : `<span class="pill neutral">${it.enough ? "partial" : `pending n<30`}</span>`;
+                 return `
+                   <tr>
+                     <td><code class="small">${esc(it.item)}</code></td>
+                     <td class="tabular">${it.n ?? 0}</td>
+                     <td class="tabular">${typeof it.facility === "number" ? `${Math.round(it.facility * 100)}%` : "—"}</td>
+                     <td class="tabular">${typeof it.discrimination === "number" ? it.discrimination.toFixed(2) : "—"}</td>
+                     <td>${flagPills}</td>
+                   </tr>
+                 `;
+               }).join("")}
+             </tbody>
+           </table>`
+        : `<div class="muted small">No psychometric <code>itemFlags</code> calculated yet (requires item responses).</div>`;
+
+      const rawGains = rlh.compareGains;
+      const gainRows = [];
+      if (Array.isArray(rawGains)) {
+        rawGains.forEach((g, idx) => gainRows.push({ name: g.experiment ?? g.name ?? `Experiment ${idx + 1}`, ...(g || {}) }));
+      } else if (rawGains && typeof rawGains === "object") {
+        if (Array.isArray(rawGains.arms)) {
+          gainRows.push({ name: rawGains.experiment ?? "Active Experiment", ...rawGains });
+        } else {
+          Object.entries(rawGains).forEach(([expKey, val]) => {
+            if (val && typeof val === "object") gainRows.push({ name: expKey, ...val });
+          });
+        }
+      } else if (rlh.experiments && typeof rlh.experiments === "object") {
+        Object.entries(rlh.experiments).forEach(([expKey, expObj]) => {
+          if (!expObj || typeof expObj !== "object") return;
+          const cg = expObj.compareGains ?? expObj.compareArms;
+          if (cg && typeof cg === "object") {
+            gainRows.push({ name: expKey, ...cg, srm: expObj.srm });
+          }
+        });
+      }
+
+      gainsEl.innerHTML = gainRows.length
+        ? `<table class="data-table">
+             <thead><tr><th>Experiment</th><th>Arms</th><th>Diff (95% CI)</th><th>Verdict / SRM</th></tr></thead>
+             <tbody>
+               ${gainRows.map((g) => {
+                 const armsText = (g.arms || [])
+                   .map((a) => `${a.arm}: n=${a.units ?? a.learners ?? 0}, ${typeof a.mean === "number" ? a.mean.toFixed(2) : typeof a.rate === "number" ? `${Math.round(a.rate * 100)}%` : "—"}`)
+                   .join(" vs ");
+                 const diff = g.difference;
+                 const diffText = diff
+                   ? `${diff.value >= 0 ? "+" : ""}${Number(diff.value).toFixed(3)} [${Number(diff.low).toFixed(3)}, ${Number(diff.high).toFixed(3)}]`
+                   : "Insufficient data";
+                 const verdictPill = diff
+                   ? diff.shown
+                     ? `<span class="pill green">shown</span>`
+                     : `<span class="pill neutral">${esc(diff.refused || "includes 0")}</span>`
+                   : `<span class="pill neutral">pending</span>`;
+                 const srmBadge = g.srm
+                   ? (g.srm.mismatch
+                       ? ` <span class="pill red" title="chi2=${esc(g.srm.chiSquare)}">SRM mismatch</span>`
+                       : ` <span class="pill green" title="chi2=${esc(g.srm.chiSquare)}">SRM ok</span>`)
+                   : "";
+                 return `
+                   <tr>
+                     <td><code class="small">${esc(g.name)}</code></td>
+                     <td class="small">${esc(armsText || "—")}</td>
+                     <td class="tabular small">${esc(diffText)}</td>
+                     <td>${verdictPill}${srmBadge}</td>
+                   </tr>
+                 `;
+               }).join("")}
+             </tbody>
+           </table>`
+        : `<div class="muted small">No consented experiment <code>compareGains</code> data yet.</div>`;
+    }
+
+    function renderBugReportsTable() {
+      const badge = document.getElementById("bug-reports-badge");
+      if (badge) badge.textContent = `${normalizedBugs.length} report${normalizedBugs.length === 1 ? "" : "s"}`;
+
+      const el = document.getElementById("bug-reports-table");
+      if (!normalizedBugs.length) {
+        el.innerHTML = `<div class="muted small">No bug reports submitted yet.</div>`;
+        return;
+      }
+      el.innerHTML = `
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Screenshot</th>
+              <th>Note &amp; Category</th>
+              <th>View / ?flow=</th>
+              <th>Device Class</th>
+              <th>Time</th>
+              <th>Inspect</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${normalizedBugs.map((b, idx) => `
+              <tr>
+                <td>
+                  ${b.screenshotUrl
+                    ? `<img src="${esc(b.screenshotUrl)}" alt="Bug screenshot preview" class="admin-bug-thumb js-bug-inspect" data-bug-idx="${idx}" />`
+                    : `<span class="muted small">No image</span>`}
+                </td>
+                <td style="max-width:340px;">
+                  <div class="row" style="gap:6px; margin-bottom:4px;">
+                    <span class="pill blue">${esc(b.category)}</span>
+                    <code class="small">${esc(b.learnerId)}</code>
+                  </div>
+                  <div class="small">${esc(String(b.note || "—").slice(0, 120))}</div>
+                </td>
+                <td>
+                  <div><strong>${esc(b.view)}</strong>${b.studio ? ` <span class="muted small">/ ${esc(b.studio)}</span>` : ""}</div>
+                  <div class="small" style="margin-top:3px;"><span class="pill neutral">${esc(b.flow)}</span></div>
+                </td>
+                <td class="small">
+                  <div>${esc(b.deviceClass)}</div>
+                  ${b.vw && b.vh ? `<div class="muted tabular">${b.vw}&times;${b.vh}</div>` : ""}
+                </td>
+                <td class="muted small tabular">${esc(shortTime(b.createdAt))}</td>
+                <td><button type="button" class="btn btn-outline btn-sm js-bug-inspect" data-bug-idx="${idx}">Inspect</button></td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      `;
+      el.querySelectorAll(".js-bug-inspect").forEach((node) => {
+        node.addEventListener("click", () => {
+          const idx = Number(node.getAttribute("data-bug-idx"));
+          if (normalizedBugs[idx]) openAdminBugDetail(normalizedBugs[idx]);
+        });
+      });
+    }
+
+    function renderBugSignalsTable() {
+      const el = document.getElementById("bug-signals-table");
+      const filtered = activeSignalFilter === "all"
+        ? allSignals
+        : allSignals.filter((s) => s.group === activeSignalFilter);
+      if (!filtered.length) {
+        el.innerHTML = `<div class="muted small">${allSignals.length ? "No signals match this filter." : "Zero automated bug-hunter signals detected!"}</div>`;
+        return;
+      }
+      el.innerHTML = `
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Signal</th>
+              <th>View / Studio</th>
+              <th>Learner</th>
+              <th>Diagnostic Detail</th>
+              <th>Device</th>
+              <th>Time</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${filtered.slice(0, 50).map((s) => `
+              <tr>
+                <td><span class="pill ${esc(s.badgeClass)}">${esc(s.label)}</span></td>
+                <td><strong>${esc(s.view)}</strong>${s.studio ? `<div class="muted small">${esc(s.studio)}</div>` : ""}</td>
+                <td><code class="small">${esc(s.learnerId)}</code></td>
+                <td class="small">${esc(s.detail)}</td>
+                <td class="muted small">${esc(s.deviceClass)}</td>
+                <td class="muted small tabular">${esc(shortTime(s.createdAt))}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      `;
+    }
+
+    // ---------- #adminBugDetailModal ----------
+
+    const bugDetailModal = document.getElementById("adminBugDetailModal");
+    function closeAdminBugDetail() {
+      bugDetailModal?.classList.remove("open");
+      bugDetailModal?.setAttribute("aria-hidden", "true");
+    }
+    document.getElementById("btnCloseAdminBugModal")?.addEventListener("click", closeAdminBugDetail);
+    document.getElementById("btnDoneAdminBugModal")?.addEventListener("click", closeAdminBugDetail);
+    bugDetailModal?.addEventListener("click", (ev) => {
+      if (ev.target === bugDetailModal) closeAdminBugDetail();
+    });
+
+    function openAdminBugDetail(bug) {
+      const body = document.getElementById("adminBugDetailBody");
+      const kicker = document.getElementById("adminBugDetailKicker");
+      const title = document.getElementById("adminBugDetailTitle");
+      if (!bugDetailModal || !body || !bug) return;
+
+      const fr = bug.flightRecorder || {};
+      const env = fr.environment || {};
+      const audioState = fr.audioState || {};
+      const timeline = Array.isArray(fr.timeline) ? fr.timeline : [];
+      const apis = Array.isArray(fr.recentApiCalls) ? fr.recentApiCalls : [];
+      const errs = Array.isArray(fr.recentErrors) ? fr.recentErrors : [];
+      const audioEvs = Array.isArray(fr.audioEvents) ? fr.audioEvents : [];
+      const selEls = Array.isArray(bug.selectionContext?.elements) ? bug.selectionContext.elements : [];
+
+      if (kicker) kicker.textContent = `${bug.category || "bug"} · ${bug.view || "unknown"} · ${shortTime(bug.createdAt)}`;
+      if (title) title.textContent = `Report ${bug.reportId || ""} · ${bug.learnerId}`.trim();
+
+      const dimW = bug.screenshotMeta?.width || bug.screenshotMeta?.outWidth || "?";
+      const dimH = bug.screenshotMeta?.height || bug.screenshotMeta?.outHeight || "?";
+      const shotMode = bug.screenshotMeta?.mode || "dom_svg";
+
+      body.innerHTML = `
+        <div class="alert alert-blue" style="margin-bottom:12px;">
+          <strong>Tester Note:</strong> ${esc(bug.note || "—")}
+        </div>
+
+        ${bug.screenshotUrl ? `
+          <div class="admin-bug-shot-wrap">
+            <div class="row-between" style="flex-wrap:wrap; gap:6px;">
+              <strong class="small">Captured Screen Region</strong>
+              <span class="pill neutral tabular">${esc(dimW)}&times;${esc(dimH)}px &middot; ${esc(shotMode)}</span>
+            </div>
+            <a href="${esc(bug.screenshotUrl)}" target="_blank" rel="noopener noreferrer">
+              <img class="admin-bug-shot-full" src="${esc(bug.screenshotUrl)}" alt="Captured bug screenshot" />
+            </a>
+          </div>
+        ` : ""}
+
+        <div class="bug-context-summary">
+          <div class="bug-ctx-kv">
+            <strong>Device / Viewport</strong>
+            <span>${esc(bug.deviceClass)} &middot; ${esc(bug.vw || env.vw || "?")}&times;${esc(bug.vh || env.vh || "?")} (dpr ${esc(bug.dpr || env.dpr || 1)})</span>
+          </div>
+          <div class="bug-ctx-kv">
+            <strong>Session / ?flow=</strong>
+            <span>${esc(bug.flow)} (${esc(bug.flowTrack)})${fr.sid ? ` &middot; ${esc(String(fr.sid).slice(0, 10))}` : ""}</span>
+          </div>
+          <div class="bug-ctx-kv">
+            <strong>Studio / Exam</strong>
+            <span>${esc(bug.studio || "—")}${bug.exam ? ` &middot; ${esc(bug.exam.title || bug.exam.phase || "active")}${bug.exam.locked ? " [LOCKED]" : ""}` : ""}</span>
+          </div>
+          <div class="bug-ctx-kv">
+            <strong>Audio State</strong>
+            <span>${esc(audioState.status || "idle")}${audioState.clipId ? ` (${esc(audioState.clipId)})` : ""}${audioState.rate && audioState.rate !== 1 ? ` @ ${esc(audioState.rate)}x` : ""}</span>
+          </div>
+          <div class="bug-ctx-kv">
+            <strong>Last Toast</strong>
+            <span>${esc(bug.lastToast || "none")}</span>
+          </div>
+          <div class="bug-ctx-kv">
+            <strong>Hash / App</strong>
+            <span>${esc(bug.hash || "—")} &middot; ${esc(bug.appVersion || "oet-v2")}</span>
+          </div>
+        </div>
+
+        ${selEls.length ? `
+          <div style="margin-bottom:14px;">
+            <h4 class="section-title" style="margin:0 0 8px;">Selected Box Elements (${selEls.length})</h4>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Tag</th><th>ID / Class</th><th>Rect</th><th>Overflow</th><th>Text / Aria</th></tr></thead>
+                <tbody>
+                  ${selEls.map((el) => `
+                    <tr>
+                      <td><code>${esc(el.tag || "?")}</code></td>
+                      <td class="small">${esc([el.id ? `#${el.id}` : "", el.cls].filter(Boolean).join(" ") || "—")}</td>
+                      <td class="tabular small">${el.rect ? `${el.rect.x},${el.rect.y} (${el.rect.w}&times;${el.rect.h})` : "—"}</td>
+                      <td class="small">${el.overflowX ? `<span class="pill red">overflow</span>` : "ok"}</td>
+                      <td class="small">${el.redacted ? `<span class="pill neutral">redacted</span>` : esc(String(el.text || el.aria || "—").slice(0, 60))}</td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ` : ""}
+
+        <div style="margin-bottom:14px;">
+          <h4 class="section-title" style="margin:0 0 8px;">Pre-Bug Timeline (${timeline.length} events)</h4>
+          ${timeline.length ? `
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Time</th><th>Kind</th><th>View / Studio</th><th>Action / Summary</th></tr></thead>
+                <tbody>
+                  ${timeline.slice(-25).reverse().map((ev) => `
+                    <tr>
+                      <td class="tabular small muted">${esc(shortClock(ev.at || ev.t))}</td>
+                      <td><code class="small">${esc(ev.kind || ev.k || "event")}</code></td>
+                      <td class="small">${esc(ev.view || ev.v || "—")}${(ev.studio || ev.s) ? ` / ${esc(ev.studio || ev.s)}` : ""}</td>
+                      <td class="small">${esc(ev.summary || "—")}</td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          ` : `<div class="muted small">No timeline events captured before report.</div>`}
+        </div>
+
+        <div class="grid-2" style="margin-bottom:14px;">
+          <div>
+            <h4 class="section-title" style="margin:0 0 8px;">Recent API Calls (${apis.length})</h4>
+            ${apis.length ? `
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Method &amp; Path</th><th>Status</th><th>ms</th><th>Error</th></tr></thead>
+                  <tbody>
+                    ${apis.slice(-15).reverse().map((c) => `
+                      <tr>
+                        <td class="small"><strong>${esc(c.method || "GET")}</strong> <code>${esc(c.path || "?")}</code></td>
+                        <td><span class="pill ${c.ok ? "green" : "red"}">${esc(c.status ?? "?")}</span></td>
+                        <td class="tabular small">${esc(c.ms ?? "—")}</td>
+                        <td class="small muted">${esc(c.errorCode || c.error || "—")}</td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            ` : `<div class="muted small">No recent API calls recorded.</div>`}
+          </div>
+
+          <div>
+            <h4 class="section-title" style="margin:0 0 8px;">Recent Errors (${errs.length})</h4>
+            ${errs.length ? `
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Kind</th><th>Message</th><th>Source / View</th></tr></thead>
+                  <tbody>
+                    ${errs.slice(-12).reverse().map((er) => `
+                      <tr>
+                        <td><span class="pill red">${esc(er.kind || er.k || "err")}</span></td>
+                        <td class="small">${esc(String(er.message || "—").slice(0, 90))}</td>
+                        <td class="small muted">${esc(er.source || er.view || er.v || "—")}</td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            ` : `<div class="muted small">Zero client/API errors before report.</div>`}
+          </div>
+        </div>
+
+        <div>
+          <h4 class="section-title" style="margin:0 0 8px;">Audio State &amp; Audio Events (${audioEvs.length})</h4>
+          <div class="card-soft small" style="margin-bottom:8px; padding:9px 12px;">
+            <strong>Current Audio State:</strong>
+            status=<code>${esc(audioState.status || "idle")}</code> &middot;
+            clipId=<code>${esc(audioState.clipId || "none")}</code> &middot;
+            offset=${esc(audioState.offsetSec ?? 0)}s / ${esc(audioState.durationSec ?? 0)}s &middot;
+            rate=${esc(audioState.rate ?? 1)}x${audioState.locked ? " &middot; LOCKED" : ""}
+            ${audioState.error ? ` &middot; <span style="color:var(--red);">error=${esc(audioState.error)}</span>` : ""}
+          </div>
+          ${audioEvs.length ? `
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Time</th><th>Clip ID</th><th>Event</th><th>State</th><th>ms</th></tr></thead>
+                <tbody>
+                  ${audioEvs.slice(-12).reverse().map((ae) => `
+                    <tr>
+                      <td class="tabular small muted">${esc(shortClock(ae.at || ae.t))}</td>
+                      <td class="small"><code>${esc(ae.clipId || "—")}</code></td>
+                      <td class="small">${esc(ae.event || ae.k || "—")}</td>
+                      <td><span class="pill neutral">${esc(ae.state || "—")}</span></td>
+                      <td class="tabular small">${ae.ms != null ? esc(ae.ms) : "—"}</td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          ` : `<div class="muted small">No recent audio engine or microphone events recorded.</div>`}
+        </div>
+      `;
+
+      bugDetailModal.classList.add("open");
+      bugDetailModal.setAttribute("aria-hidden", "false");
+    }
+
+    // ---------- Student Attempt & Recording Inspector Modal (#inspect-modal) ----------
+
     const modal = document.getElementById("inspect-modal");
     const closeInspector = () => {
       modal.classList.remove("open");
@@ -330,7 +1462,139 @@
     document.getElementById("inspect-close-btn").addEventListener("click", closeInspector);
     document.getElementById("inspect-done-btn").addEventListener("click", closeInspector);
     modal.addEventListener("click", (e) => { if (e.target === modal) closeInspector(); });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && modal.classList.contains("open")) closeInspector(); });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        if (bugDetailModal?.classList.contains("open")) {
+          closeAdminBugDetail();
+          return;
+        }
+        if (modal.classList.contains("open")) {
+          closeInspector();
+        }
+      }
+    });
+
+    async function resolveRecordingIntoAudio(recId, audioEl, statusEl) {
+      if (!recId || !audioEl) return;
+      if (audioEl.dataset.resolved === "1" && audioEl.getAttribute("src")) return;
+      if (statusEl) statusEl.textContent = "Resolving signed URL…";
+      const secretQs = adminSecret ? `?secret=${encodeURIComponent(adminSecret)}` : "";
+      const endpoint = `${API_BASE}/api/v1/recordings/${encodeURIComponent(recId)}/url${secretQs}`;
+      try {
+        const res = await fetch(endpoint, { headers: authHeaders() });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const ctype = (res.headers.get("content-type") || "").toLowerCase();
+        if (ctype.startsWith("audio/")) {
+          audioEl.src = endpoint;
+          audioEl.dataset.resolved = "1";
+          if (statusEl) statusEl.textContent = "Ready to play";
+          return;
+        }
+        const data = await res.json().catch(() => ({}));
+        const resolved = safeAudioUrl(data.signedUrl || data.url || data.audioUrl || "");
+        if (!resolved) throw new Error("No playback URL returned");
+        audioEl.src = resolved;
+        audioEl.dataset.resolved = "1";
+        if (statusEl) statusEl.textContent = "Signed URL ready";
+      } catch (err) {
+        if (statusEl) statusEl.textContent = `Unavailable (${err.message})`;
+      }
+    }
+
+    function collectStudentRecordings(d) {
+      const list = [];
+      const seenIds = new Set();
+      const pushRec = (rec) => {
+        if (!rec || !rec.id || seenIds.has(rec.id)) return;
+        seenIds.add(rec.id);
+        list.push(rec);
+      };
+
+      const rawRecs = Array.isArray(d.recordings) ? d.recordings : [];
+      for (const r of rawRecs) {
+        pushRec({
+          id: String(r.id),
+          subtest: r.subtest ?? "",
+          contextType: r.contextType ?? r.context_type ?? "recording",
+          contextRefId: r.contextRefId ?? r.context_ref_id ?? "",
+          mimeType: r.mimeType ?? r.mime_type ?? "audio/webm",
+          durationMs: r.durationMs ?? r.duration_ms ?? null,
+          bytes: r.bytes ?? null,
+          transcript: r.transcript ?? "",
+          createdAt: r.createdAt ?? r.created_at ?? "",
+          signedUrl: safeAudioUrl(r.signedUrl || r.playbackUrl || r.url || r.audioUrl || "")
+        });
+      }
+
+      for (const dr of d.drills || []) {
+        const recId = dr.payload?.recordingId;
+        if (recId) {
+          pushRec({
+            id: String(recId),
+            contextType: dr.module ?? dr.trainer ?? "learn_drill",
+            contextRefId: dr.drillId || "",
+            mimeType: dr.payload?.mimeType || "audio/webm",
+            durationMs: dr.payload?.durationMs ?? null,
+            bytes: dr.payload?.bytes ?? null,
+            createdAt: dr.createdAt || "",
+            signedUrl: safeAudioUrl(dr.payload?.signedUrl || dr.payload?.audioUrl || dr.payload?.recordingUrl || "")
+          });
+        }
+      }
+
+      for (const a of d.attempts || []) {
+        const p = a.payload || {};
+        const directRecs = Array.isArray(p.recordingIds) ? p.recordingIds : p.recordingId ? [p.recordingId] : [];
+        for (const rid of directRecs) {
+          if (typeof rid === "string" && rid) {
+            pushRec({
+              id: rid,
+              contextType: `exam_${a.subtest}`,
+              contextRefId: a.itemId || a.id,
+              mimeType: "audio/webm",
+              durationMs: null,
+              bytes: null,
+              createdAt: a.createdAt || "",
+              signedUrl: ""
+            });
+          }
+        }
+        const turns = [
+          ...(Array.isArray(p.history) ? p.history : []),
+          ...(Array.isArray(p.turns) ? p.turns : []),
+          ...(Array.isArray(p.roleplayReports) ? p.roleplayReports.flatMap((rp) => rp.history || rp.turns || []) : [])
+        ];
+        for (const t of turns) {
+          if (t && t.recordingId) {
+            pushRec({
+              id: String(t.recordingId),
+              contextType: `exam_${a.subtest}_turn`,
+              contextRefId: a.itemId || a.id,
+              mimeType: t.mimeType || "audio/webm",
+              durationMs: t.durationMs ?? null,
+              bytes: t.bytes ?? null,
+              createdAt: t.at || a.createdAt || "",
+              signedUrl: safeAudioUrl(t.signedUrl || t.audioUrl || "")
+            });
+          }
+        }
+      }
+
+      return list;
+    }
+
+    function renderAudioPlayerHtml(recId, preSignedUrl, inline = false) {
+      const pre = safeAudioUrl(preSignedUrl || "");
+      const cls = inline ? "rec-audio rec-inline-audio" : "rec-audio";
+      return `
+        <div class="rec-audio-row">
+          <audio controls preload="none" class="${cls}" data-recording-id="${esc(recId)}"${pre ? ` src="${esc(pre)}" data-resolved="1"` : ""}></audio>
+          ${pre
+            ? `<span class="muted small">Signed URL ready</span>`
+            : `<button type="button" class="btn btn-outline btn-sm" data-load-rec="${esc(recId)}">Load Audio</button><span class="muted small" data-rec-status="${esc(recId)}">Preload off</span>`}
+        </div>
+      `;
+    }
 
     async function inspectStudent(learnerId) {
       const id = String(learnerId || "").trim();
@@ -339,7 +1603,7 @@
       const subEl = document.getElementById("inspect-modal-sub");
       const bodyEl = document.getElementById("inspect-modal-body");
       titleEl.textContent = `Inspecting ${id}`;
-      subEl.textContent = "Fetching attempts, drills, mistakes & AI telemetry…";
+      subEl.textContent = "Fetching attempts, drills, recordings, mistakes & AI telemetry…";
       bodyEl.innerHTML = `<div class="row muted"><span class="spinner"></span><span>Loading learner dossier…</span></div>`;
       modal.classList.add("open");
       modal.setAttribute("aria-hidden", "false");
@@ -350,12 +1614,14 @@
         if (!res.ok) throw new Error(d.message || `HTTP ${res.status}`);
 
         const st = d.student;
-        titleEl.textContent = st ? `${st.name} (${st.profession.toUpperCase()})` : `Guest Learner (${d.learnerId})`;
+        titleEl.textContent = st ? `${st.name} (${String(st.profession || "nursing").toUpperCase()})` : `Guest Learner (${d.learnerId})`;
         subEl.textContent = st
-          ? `${st.contact} · ${st.targetRegulator} · Target exam: ${st.examDate || "Not set"} · ID: ${d.learnerId}`
+          ? `${st.contact || st.authEmail || "—"} · ${st.targetRegulator} · Target exam: ${st.examDate || "Not set"} · ID: ${d.learnerId}`
           : `Unregistered guest session · ID: ${d.learnerId}`;
 
         const openM = (d.mistakes || []).filter((m) => m.status === "open").length;
+        const recordings = collectStudentRecordings(d);
+
         bodyEl.innerHTML = `
           <div class="grid-4" style="margin-bottom:14px;">
             <div class="card-soft">
@@ -385,12 +1651,15 @@
                      <thead><tr><th>Sub-Test</th><th>Mode</th><th>Score</th><th>Band</th><th>Notes / Cap</th><th>Date</th></tr></thead>
                      <tbody>
                        ${d.attempts.map((a) => {
-                         const cap = a.report?.strictCapReason || "";
-                         const delta = typeof a.report?.scoreDelta === "number" ? ` (${a.report.scoreDelta >= 0 ? "+" : ""}${a.report.scoreDelta} revision)` : "";
+                         // FIXED Wave 1 Bug: read strictCapReason, scoreDelta, mode from a.payload (with fallback to a.report / a.mode)
+                         const cap = a.payload?.strictCapReason ?? a.report?.strictCapReason ?? "";
+                         const rawDelta = a.payload?.scoreDelta ?? a.report?.scoreDelta;
+                         const delta = typeof rawDelta === "number" ? ` (${rawDelta >= 0 ? "+" : ""}${rawDelta} revision)` : "";
+                         const attemptMode = a.payload?.mode ?? a.mode ?? "—";
                          return `
                            <tr>
                              <td style="text-transform:capitalize; font-weight:700;">${esc(a.subtest)}</td>
-                             <td><span class="pill ${a.mode === "full" ? "slate" : "neutral"}">${esc(a.mode)}</span></td>
+                             <td><span class="pill ${attemptMode === "full" ? "slate" : "neutral"}">${esc(attemptMode)}</span></td>
                              <td class="tabular"><strong>${a.scaledScore}/500</strong>${esc(delta)}</td>
                              <td><span class="pill ${a.scaledScore >= 350 ? "green" : "amber"}">${esc(a.band)}</span></td>
                              <td class="small muted">${cap ? `<span style="color:var(--red); font-weight:600;">${esc(cap)}</span>` : "—"}</td>
@@ -404,22 +1673,59 @@
               : `<div class="muted small" style="margin-bottom:14px;">No graded exam attempts yet.</div>`
           }
 
+          <h4 class="section-title" style="margin:0 0 8px;">Student Voice Recordings (${recordings.length})</h4>
+          ${
+            recordings.length
+              ? `<div style="margin-bottom:14px;">
+                   ${recordings.slice(0, 12).map((rec) => {
+                     const durLabel = rec.durationMs ? `${(Number(rec.durationMs) / 1000).toFixed(1)}s` : "";
+                     const kbLabel = rec.bytes ? `${Math.round(Number(rec.bytes) / 1024)} KB` : "";
+                     const metaText = [durLabel, kbLabel, rec.mimeType].filter(Boolean).join(" · ");
+                     return `
+                       <div class="rec-player-card">
+                         <div class="row-between" style="flex-wrap:wrap; gap:6px;">
+                           <div>
+                             ${rec.subtest ? `<span class="pill neutral">${esc(String(rec.subtest).toUpperCase())}</span>` : ""}
+                             <span class="pill blue">${esc(rec.contextType)}</span>
+                             ${rec.contextRefId ? `<code class="small" style="margin-left:4px;">${esc(rec.contextRefId)}</code>` : ""}
+                             ${metaText ? `<span class="muted small" style="margin-left:6px;">${esc(metaText)}</span>` : ""}
+                           </div>
+                           <span class="muted small tabular">${esc(shortTime(rec.createdAt))}</span>
+                         </div>
+                         ${rec.transcript ? `<div class="muted small" style="font-style:italic;">&ldquo;${esc(String(rec.transcript).slice(0, 140))}&rdquo;</div>` : ""}
+                         ${renderAudioPlayerHtml(rec.id, rec.signedUrl, false)}
+                       </div>
+                     `;
+                   }).join("")}
+                 </div>`
+              : `<div class="muted small" style="margin-bottom:14px;">No persistent voice recordings saved for this learner.</div>`
+          }
+
           <h4 class="section-title" style="margin:0 0 8px;">Recent Learn Studio Drills (${(d.drills || []).length})</h4>
           ${
             (d.drills || []).length
               ? `<div style="margin-bottom:14px;">
-                   ${d.drills.slice(0, 10).map((dr) => `
-                     <div class="list-row">
-                       <div>
-                         <span class="pill neutral">${esc(dr.trainer)}</span>
-                         <strong class="small" style="margin-left:6px;">${esc(dr.drillId)}</strong>
+                   ${d.drills.slice(0, 10).map((dr) => {
+                     // FIXED Wave 1 Bug: read `dr.module ?? dr.trainer`
+                     const modName = dr.module ?? dr.trainer ?? "drill";
+                     const drRecId = dr.payload?.recordingId ? String(dr.payload.recordingId) : "";
+                     const drPreUrl = dr.payload?.signedUrl || dr.payload?.audioUrl || dr.payload?.recordingUrl || "";
+                     return `
+                       <div class="list-row-col">
+                         <div class="row-between" style="flex-wrap:wrap; gap:6px;">
+                           <div>
+                             <span class="pill neutral">${esc(modName)}</span>
+                             <strong class="small" style="margin-left:6px;">${esc(dr.drillId)}</strong>
+                           </div>
+                           <div class="row">
+                             <span class="pill ${dr.passed ? "green" : "amber"}">${dr.scorePct}%</span>
+                             <span class="muted small tabular">${esc(shortTime(dr.createdAt))}</span>
+                           </div>
+                         </div>
+                         ${drRecId ? renderAudioPlayerHtml(drRecId, drPreUrl, true) : ""}
                        </div>
-                       <div class="row">
-                         <span class="pill ${dr.passed ? "green" : "amber"}">${dr.scorePct}%</span>
-                         <span class="muted small tabular">${esc(shortTime(dr.createdAt))}</span>
-                       </div>
-                     </div>
-                   `).join("")}
+                     `;
+                   }).join("")}
                  </div>`
               : `<div class="muted small" style="margin-bottom:14px;">No Learn Studio drills yet.</div>`
           }
@@ -433,8 +1739,8 @@
                        <div class="row-between">
                          <div>
                            <span class="pill ${m.status === "open" ? "red" : "green"}">${esc(m.status)}</span>
-                           <span class="pill neutral" style="margin-left:4px;">${esc(m.subtest.toUpperCase())}</span>
-                           <strong class="small" style="margin-left:6px;">${esc(m.mistakeType.replace(/_/g, " "))}</strong>
+                           <span class="pill neutral" style="margin-left:4px;">${esc(String(m.subtest || "").toUpperCase())}</span>
+                           <strong class="small" style="margin-left:6px;">${esc(String(m.mistakeType || "").replace(/_/g, " "))}</strong>
                          </div>
                          <span class="muted small tabular">${m.timesSeen}x</span>
                        </div>
@@ -445,10 +1751,58 @@
               : `<div class="muted small">No mistakes logged for this learner.</div>`
           }
         `;
+
+        // Wire signed URL resolution for <audio controls preload="none"> recording players
+        bodyEl.querySelectorAll("[data-load-rec]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const recId = btn.getAttribute("data-load-rec");
+            const row = btn.closest(".rec-audio-row");
+            const audioEl = row?.querySelector("audio");
+            const statusEl = row?.querySelector("[data-rec-status]");
+            if (recId && audioEl) {
+              btn.disabled = true;
+              await resolveRecordingIntoAudio(recId, audioEl, statusEl);
+              if (audioEl.dataset.resolved === "1") btn.remove();
+              else btn.disabled = false;
+            }
+          });
+        });
+
+        // Auto-resolve up to 6 unresolved recording signed URLs in the background (preload="none" prevents downloading bytes until play)
+        const unresolved = Array.from(bodyEl.querySelectorAll("audio[data-recording-id]:not([data-resolved='1'])")).slice(0, 6);
+        unresolved.forEach((audioEl) => {
+          const recId = audioEl.getAttribute("data-recording-id");
+          const row = audioEl.closest(".rec-audio-row");
+          const statusEl = row?.querySelector("[data-rec-status]");
+          const btn = row?.querySelector("[data-load-rec]");
+          if (recId) {
+            resolveRecordingIntoAudio(recId, audioEl, statusEl).then(() => {
+              if (audioEl.dataset.resolved === "1" && btn) btn.remove();
+            });
+          }
+        });
       } catch (err) {
         bodyEl.innerHTML = `<div class="alert alert-red">${esc(err.message)}</div>`;
       }
     }
+
+    // ---------- Event Listeners ----------
+
+    document.querySelectorAll("[data-funnel-view]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeFunnelTab = btn.getAttribute("data-funnel-view") || "flow";
+        document.querySelectorAll("[data-funnel-view]").forEach((b) => b.classList.toggle("active", b === btn));
+        if (lastData) renderFunnelPanel(extractFunnelModels(lastData, lastTelemetry));
+      });
+    });
+
+    document.querySelectorAll("[data-signal-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeSignalFilter = btn.getAttribute("data-signal-filter") || "all";
+        document.querySelectorAll("[data-signal-filter]").forEach((b) => b.classList.toggle("active", b === btn));
+        renderBugSignalsTable();
+      });
+    });
 
     document.getElementById("inspect-lookup-form").addEventListener("submit", (e) => {
       e.preventDefault();
@@ -459,7 +1813,8 @@
     document.getElementById("btn-refresh").addEventListener("click", load);
     document.getElementById("btn-export").addEventListener("click", () => {
       if (!lastData) return;
-      const blob = new Blob([JSON.stringify(lastData, null, 2)], { type: "application/json" });
+      const exported = lastTelemetry ? { ...lastData, telemetry: lastTelemetry } : lastData;
+      const blob = new Blob([JSON.stringify(exported, null, 2)], { type: "application/json" });
       const blobUrl = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = blobUrl;
@@ -467,6 +1822,39 @@
       a.click();
       setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
     });
+
+    async function exportRootLabJson(triggerBtn) {
+      const alertEl = document.getElementById("admin-alert");
+      const origLabel = triggerBtn ? triggerBtn.textContent : "";
+      if (triggerBtn) {
+        triggerBtn.disabled = true;
+        triggerBtn.textContent = "Exporting…";
+      }
+      try {
+        const res = await fetch(`${API_BASE}/api/v1/admin/root-lab-export`, { headers: authHeaders() });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(payload.message || `HTTP ${res.status}`);
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+        const blobUrl = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = blobUrl;
+        a.download = `syfour-oet-root-lab-${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+      } catch (err) {
+        if (alertEl) {
+          alertEl.innerHTML = `<div class="alert alert-amber">Root Lab export unavailable: ${esc(err.message)}</div>`;
+        }
+      } finally {
+        if (triggerBtn) {
+          triggerBtn.disabled = false;
+          triggerBtn.textContent = origLabel;
+        }
+      }
+    }
+
+    document.getElementById("btn-export-root-lab")?.addEventListener("click", (e) => exportRootLabJson(e.currentTarget));
+    document.getElementById("btn-card-export-root-lab")?.addEventListener("click", (e) => exportRootLabJson(e.currentTarget));
 
     load();
   </script>
