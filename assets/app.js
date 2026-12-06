@@ -788,20 +788,40 @@
     return dash;
   }
 
+  var _learnCatalogPromise = null;
   async function ensureLearnCatalog() {
     if (state.learnCatalog && Array.isArray(state.learnCatalog.clinicalCycles) && state.learnCatalog.clinicalCycles.length) {
       return state.learnCatalog;
     }
-    state.learnCatalog = await api("/api/v1/learn/catalog", { skipLearner: true });
-    return state.learnCatalog;
+    if (!_learnCatalogPromise) {
+      _learnCatalogPromise = api("/api/v1/learn/catalog", { skipLearner: true })
+        .then(function (cat) {
+          state.learnCatalog = cat;
+          return cat;
+        })
+        .finally(function () {
+          _learnCatalogPromise = null;
+        });
+    }
+    return _learnCatalogPromise;
   }
 
+  var _examCatalogPromise = null;
   async function ensureExamCatalog() {
     if (state.examCatalog && Array.isArray(state.examCatalog.specs) && state.examCatalog.specs.length) {
       return state.examCatalog;
     }
-    state.examCatalog = await api("/api/v1/exams/catalog", { skipLearner: true });
-    return state.examCatalog;
+    if (!_examCatalogPromise) {
+      _examCatalogPromise = api("/api/v1/exams/catalog", { skipLearner: true })
+        .then(function (cat) {
+          state.examCatalog = cat;
+          return cat;
+        })
+        .finally(function () {
+          _examCatalogPromise = null;
+        });
+    }
+    return _examCatalogPromise;
   }
 
   async function updateProfile(patch) {
@@ -2771,6 +2791,37 @@
     await navigate(rawHash || "#/home", { replace: true });
   }
 
+  function buildGuestPresetPatch(entry) {
+    if (!isGuestUser() || !entry || !(entry.flow || entry.target || entry.profession || entry.accent)) {
+      return null;
+    }
+    var p = entry.preset || {};
+    var patch = {};
+    if (entry.flow) patch.acquisitionFlow = entry.flow;
+    if (entry.utm && Object.values(entry.utm).some(Boolean)) patch.acquisitionUtm = entry.utm;
+    if (entry.profession || p.profession) patch.profession = entry.profession || p.profession;
+    if (entry.target || p.targetRegulator) patch.targetRegulator = entry.target || p.targetRegulator;
+    if (entry.accent || p.preferredAccent) patch.preferredAccent = entry.accent || p.preferredAccent;
+    return Object.keys(patch).length > 0 ? patch : null;
+  }
+
+  function applyLocalGuestPresetPatch(patch) {
+    if (!patch) return;
+    if (patch.profession) {
+      state.profession = patch.profession;
+      writeStorage(PROF_KEY, patch.profession);
+    }
+    if (patch.targetRegulator) {
+      state.targetRegulator = patch.targetRegulator;
+      writeStorage(REG_KEY, patch.targetRegulator);
+    }
+    if (patch.preferredAccent) {
+      state.accent = patch.preferredAccent;
+      state.preferredAccent = patch.preferredAccent;
+      writeStorage(ACCENT_KEY, patch.preferredAccent);
+    }
+  }
+
   async function boot() {
     var entry = parseEntryFlow();
     configureAudioEngine();
@@ -2781,48 +2832,81 @@
     wireKeyboardAndHistoryListeners();
     syncShellChrome();
 
-    try {
-      var cfg = await api("/api/v1/config", { skipLearner: true });
-      state.config = Object.assign({}, state.config, cfg || {});
-      if (cfg && cfg.audioCdnBase) configureAudioEngine(cfg.audioCdnBase);
-    } catch (_e) {}
+    var rawHash = (global.location && global.location.hash) || "";
+    var cleanHash = rawHash.replace(/^#\/?/, "").split("?")[0].trim();
+    var firstSeg = cleanHash ? cleanHash.split("/").filter(Boolean)[0].toLowerCase() : "";
+    var parsedInitialHash = parseHashInfo(rawHash);
+    var hasValidHashRoute =
+      !parsedInitialHash.skip &&
+      Boolean(firstSeg) &&
+      (VALID_VIEWS.indexOf(firstSeg) >= 0 || (firstSeg === "exam" && Boolean(parsedInitialHash.examId)));
 
+    if (hasValidHashRoute) {
+      applyParsedRoute(parsedInitialHash, { skipRender: true });
+      var skeletonLabels = {
+        home: "Loading Study Hub",
+        learn: "Loading Learn Studio",
+        exams: "Loading Exam Center",
+        progress: "Loading Clinical Progress",
+        profile: "Loading Profile & Settings",
+        onboarding: "Loading Clinical Setup"
+      };
+      if (parsedInitialHash.view === "exam") {
+        setExamOverlayVisible(true);
+        renderLoadingSkeleton(document.getElementById("examStageInner"), "Loading Clinical Exam Simulator");
+      } else {
+        renderLoadingSkeleton(
+          document.getElementById("view-" + parsedInitialHash.view),
+          skeletonLabels[parsedInitialHash.view] || "Loading Syfour Prep"
+        );
+      }
+    }
+
+    var loadConfig = function () {
+      return api("/api/v1/config", { skipLearner: true })
+        .then(function (cfg) {
+          state.config = Object.assign({}, state.config, cfg || {});
+          if (cfg && cfg.audioCdnBase) configureAudioEngine(cfg.audioCdnBase);
+        })
+        .catch(function () {});
+    };
+
+    var hasOAuthCallback = Boolean(entry.oauthCode || entry.oauthError || /access_token=/i.test(rawHash));
     var oauthResult = { handled: false };
-    if (entry.oauthCode || entry.oauthError || /access_token=/i.test((global.location && global.location.hash) || "")) {
+
+    if (hasOAuthCallback) {
+      await loadConfig();
       oauthResult = await handleOAuthCallback(entry).catch(function () {
         return { handled: false };
       });
-    }
-
-    try {
-      if (isGuestUser() && (entry.flow || entry.target || entry.profession || entry.accent)) {
-        var p = entry.preset || {};
-        var patch = {};
-        if (entry.flow) patch.acquisitionFlow = entry.flow;
-        if (entry.utm && Object.values(entry.utm).some(Boolean)) patch.acquisitionUtm = entry.utm;
-        if (entry.profession || p.profession) patch.profession = entry.profession || p.profession;
-        if (entry.target || p.targetRegulator) patch.targetRegulator = entry.target || p.targetRegulator;
-        if (entry.accent || p.preferredAccent) patch.preferredAccent = entry.accent || p.preferredAccent;
-        if (Object.keys(patch).length > 0) {
-          if (patch.profession) {
-            state.profession = patch.profession;
-            writeStorage(PROF_KEY, patch.profession);
-          }
-          if (patch.targetRegulator) {
-            state.targetRegulator = patch.targetRegulator;
-            writeStorage(REG_KEY, patch.targetRegulator);
-          }
-          if (patch.preferredAccent) {
-            state.accent = patch.preferredAccent;
-            state.preferredAccent = patch.preferredAccent;
-            writeStorage(ACCENT_KEY, patch.preferredAccent);
-          }
-          await api("/api/v1/profile", { method: "PATCH", body: patch }).catch(function () {});
+      var postAuthPatch = buildGuestPresetPatch(entry);
+      try {
+        if (postAuthPatch) {
+          applyLocalGuestPresetPatch(postAuthPatch);
+          await api("/api/v1/profile", { method: "PATCH", body: postAuthPatch }).catch(function () {});
+        }
+        await refreshDashboard();
+      } catch (_err) {
+        showToast("Couldn't reach the server right now. Check your connection.", "err");
+      }
+    } else {
+      var guestPresetPatch = buildGuestPresetPatch(entry);
+      if (guestPresetPatch) {
+        applyLocalGuestPresetPatch(guestPresetPatch);
+        await loadConfig();
+        try {
+          await api("/api/v1/profile", { method: "PATCH", body: guestPresetPatch }).catch(function () {});
+          await refreshDashboard();
+        } catch (_err) {
+          showToast("Couldn't reach the server right now. Check your connection.", "err");
+        }
+      } else {
+        try {
+          await Promise.all([loadConfig(), refreshDashboard()]);
+        } catch (_err) {
+          showToast("Couldn't reach the server right now. Check your connection.", "err");
         }
       }
-      await refreshDashboard();
-    } catch (_err) {
-      showToast("Couldn't reach the server right now. Check your connection.", "err");
     }
 
     await resolveInitialRoute(entry, oauthResult);

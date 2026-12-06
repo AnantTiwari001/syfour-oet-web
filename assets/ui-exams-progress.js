@@ -1447,6 +1447,12 @@
       };
 
       var saveAndPause = function () {
+        var btn = document.getElementById("rd-pause-btn");
+        if (btn) {
+          if (btn.disabled) return;
+          btn.disabled = true;
+          btn.textContent = "Saving…";
+        }
         clearExamTimers();
         persistLocal();
         api(ctx, "/api/v1/exams/" + session.id + "/checkpoint", {
@@ -1454,11 +1460,15 @@
           body: { nextPhase: phase.id, answers: answers, remainingSeconds: currentRemainingSec }
         }).then(function () {
           clearLocalBackup(session.id);
-        }).catch(function () {}).finally(function () {
+        }).catch(function () {}).then(function () {
+          if (ctx && typeof ctx.refreshDashboard === "function") {
+            return Promise.resolve(ctx.refreshDashboard()).catch(function () {});
+          }
+          return null;
+        }).finally(function () {
           if (_exam) _exam.exited = true;
           closeExamOverlay();
           showToast(ctx, "Reading exam saved — resume anytime from Exam Center or Study Hub.");
-          if (ctx && typeof ctx.refreshDashboard === "function") ctx.refreshDashboard().catch(function () {});
           navigate(ctx, "#/exams");
         });
       };
@@ -1937,6 +1947,12 @@
       };
 
       var saveAndPause = function () {
+        var btn = document.getElementById("ls-pause-btn");
+        if (btn) {
+          if (btn.disabled) return;
+          btn.disabled = true;
+          btn.textContent = "Saving…";
+        }
         clearExamTimers();
         stopExamAudioAndMic();
         persistLocal();
@@ -1945,11 +1961,15 @@
           body: { nextPhase: phase.id, answers: answers, playedTracks: Array.from(playedTracks), remainingSeconds: currentRemainingSec }
         }).then(function () {
           clearLocalBackup(session.id);
-        }).catch(function () {}).finally(function () {
+        }).catch(function () {}).then(function () {
+          if (ctx && typeof ctx.refreshDashboard === "function") {
+            return Promise.resolve(ctx.refreshDashboard()).catch(function () {});
+          }
+          return null;
+        }).finally(function () {
           if (_exam) _exam.exited = true;
           closeExamOverlay();
           showToast(ctx, "Listening exam saved — resume anytime.");
-          if (ctx && typeof ctx.refreshDashboard === "function") ctx.refreshDashboard().catch(function () {});
           navigate(ctx, "#/exams");
         });
       };
@@ -2227,6 +2247,12 @@
       };
 
       var saveAndPause = function () {
+        var btn = document.getElementById("wr-pause-btn");
+        if (btn) {
+          if (btn.disabled) return;
+          btn.disabled = true;
+          btn.textContent = "Saving…";
+        }
         clearExamTimers();
         persistLocal();
         var cpBody = isLockedPhase
@@ -2235,11 +2261,16 @@
         api(ctx, "/api/v1/exams/" + session.id + "/checkpoint", { method: "POST", body: cpBody })
           .then(function () { clearLocalBackup(session.id); })
           .catch(function () {})
+          .then(function () {
+            if (ctx && typeof ctx.refreshDashboard === "function") {
+              return Promise.resolve(ctx.refreshDashboard()).catch(function () {});
+            }
+            return null;
+          })
           .finally(function () {
             if (_exam) _exam.exited = true;
             closeExamOverlay();
             showToast(ctx, "Writing draft saved — resume anytime.");
-            if (ctx && typeof ctx.refreshDashboard === "function") ctx.refreshDashboard().catch(function () {});
             navigate(ctx, "#/exams");
           });
       };
@@ -2719,6 +2750,12 @@
       }
 
       var saveAndPause = function () {
+        var btn = document.getElementById("sp-pause-btn");
+        if (btn) {
+          if (btn.disabled) return;
+          btn.disabled = true;
+          btn.textContent = "Saving…";
+        }
         clearExamTimers();
         stopExamAudioAndMic();
         persistLocal();
@@ -2727,11 +2764,16 @@
           body: { nextPhase: phase.id, scratchpad: scratchpads[rpIdx], remainingSeconds: phaseRemainingSec }
         }).then(function () { clearLocalBackup(session.id); })
           .catch(function () {})
+          .then(function () {
+            if (ctx && typeof ctx.refreshDashboard === "function") {
+              return Promise.resolve(ctx.refreshDashboard()).catch(function () {});
+            }
+            return null;
+          })
           .finally(function () {
             if (_exam) _exam.exited = true;
             closeExamOverlay();
             showToast(ctx, "Speaking session saved — resume anytime.");
-            if (ctx && typeof ctx.refreshDashboard === "function") ctx.refreshDashboard().catch(function () {});
             navigate(ctx, "#/exams");
           });
       };
