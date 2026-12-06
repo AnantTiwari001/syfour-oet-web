@@ -513,7 +513,7 @@
     eng.configure({
       audioCdnBase: baseUrl,
       audioBase: baseUrl,
-      manifestUrl: "/assets/audio/manifest.json",
+      manifestUrl: baseUrl + "/manifest.json",
       apiBase: API_BASE,
       learnerId: LEARNER_ID,
       getAuthHeaders: function () {

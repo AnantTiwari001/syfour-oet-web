@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" />
   <title>Syfour Prep — Beta Cohort Analytics</title>
-  <link rel="stylesheet" href="/assets/styles.css?v=v2-live-2" />
+  <link rel="stylesheet" href="/assets/styles.css?v=v2-live-3" />
   <style>
     /* Clinical Studio 2.0 Admin v2 Extensions + Mobile <380px Overflow Guard */
     .main-wrap, .grid-2 > *, .grid-4 > *, .card, .subtest-card, .card-soft {
@@ -440,7 +440,7 @@
     </div>
   </div>
 
-  <script>window.SYFOUR_OET_CONFIG = {"apiBase":"https://ybvgcmikudvsfxnpewwc.supabase.co/functions/v1/oet-prep","audioCdnBase":"https://ybvgcmikudvsfxnpewwc.supabase.co/storage/v1/object/public/oet-prep-audio","appVersion":"v2-live-2"};</script>
+  <script>window.SYFOUR_OET_CONFIG = {"apiBase":"https://ybvgcmikudvsfxnpewwc.supabase.co/functions/v1/oet-prep","audioCdnBase":"https://ybvgcmikudvsfxnpewwc.supabase.co/storage/v1/object/public/oet-prep-audio","appVersion":"v2-live-3"};</script>
   <script type="module">
     const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
     let lastData = null;
@@ -687,6 +687,7 @@
         note: p.note || row?.note || p.message || "—",
         screenshotUrl: shotUrl,
         screenshotMeta: p.screenshotMeta || row?.screenshotMeta || {},
+        selectionRect: p.selectionRect || row?.selectionRect || p.selectionContext?.rect || row?.selectionContext?.rect || null,
         selectionContext: p.selectionContext || row?.selectionContext || null,
         appStateSnapshot: p.appStateSnapshot || row?.appStateSnapshot || null,
         lastToast: p.lastToast || "",
@@ -1283,9 +1284,20 @@
       if (kicker) kicker.textContent = `${bug.category || "bug"} · ${bug.view || "unknown"} · ${shortTime(bug.createdAt)}`;
       if (title) title.textContent = `Report ${bug.reportId || ""} · ${bug.learnerId}`.trim();
 
-      const dimW = bug.screenshotMeta?.width || bug.screenshotMeta?.outWidth || "?";
-      const dimH = bug.screenshotMeta?.height || bug.screenshotMeta?.outHeight || "?";
+      const dimW =
+        bug.screenshotMeta?.width ||
+        bug.screenshotMeta?.outWidth ||
+        bug.selectionRect?.width ||
+        bug.selectionContext?.rect?.width ||
+        "?";
+      const dimH =
+        bug.screenshotMeta?.height ||
+        bug.screenshotMeta?.outHeight ||
+        bug.selectionRect?.height ||
+        bug.selectionContext?.rect?.height ||
+        "?";
       const shotMode = bug.screenshotMeta?.mode || "dom_svg";
+      const hasKnownDims = dimW !== "?" && dimH !== "?";
 
       body.innerHTML = `
         <div class="alert alert-blue" style="margin-bottom:12px;">
@@ -1296,10 +1308,10 @@
           <div class="admin-bug-shot-wrap">
             <div class="row-between" style="flex-wrap:wrap; gap:6px;">
               <strong class="small">Captured Screen Region</strong>
-              <span class="pill neutral tabular">${esc(dimW)}&times;${esc(dimH)}px &middot; ${esc(shotMode)}</span>
+              <span class="pill neutral tabular" id="adminBugShotDimBadge">${hasKnownDims ? `${esc(dimW)}&times;${esc(dimH)}px &middot; ` : ""}${esc(shotMode)}</span>
             </div>
             <a href="${esc(bug.screenshotUrl)}" target="_blank" rel="noopener noreferrer">
-              <img class="admin-bug-shot-full" src="${esc(bug.screenshotUrl)}" alt="Captured bug screenshot" />
+              <img id="adminBugShotImg" class="admin-bug-shot-full" src="${esc(bug.screenshotUrl)}" alt="Captured bug screenshot" />
             </a>
           </div>
         ` : ""}
@@ -1447,6 +1459,23 @@
           ` : `<div class="muted small">No recent audio engine or microphone events recorded.</div>`}
         </div>
       `;
+
+      const shotImg = document.getElementById("adminBugShotImg");
+      const dimBadge = document.getElementById("adminBugShotDimBadge");
+      if (shotImg && dimBadge && !hasKnownDims) {
+        const applyNaturalDims = () => {
+          if (shotImg.naturalWidth > 0 && shotImg.naturalHeight > 0) {
+            const resolvedW = dimW !== "?" ? dimW : shotImg.naturalWidth;
+            const resolvedH = dimH !== "?" ? dimH : shotImg.naturalHeight;
+            dimBadge.textContent = `${resolvedW}×${resolvedH}px · ${shotMode}`;
+          }
+        };
+        if (shotImg.complete && shotImg.naturalWidth > 0) {
+          applyNaturalDims();
+        } else {
+          shotImg.addEventListener("load", applyNaturalDims, { once: true });
+        }
+      }
 
       bugDetailModal.classList.add("open");
       bugDetailModal.setAttribute("aria-hidden", "false");
