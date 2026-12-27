@@ -1,0 +1,7 @@
+# Prevent local CLI/OS artifacts from leaking onto GitHub Pages
+supabase/
+.DS_Store
+*.log
+.env
+.env.*
+node_modules/

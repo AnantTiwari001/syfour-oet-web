@@ -110,6 +110,7 @@
   var _hashWatcherBound = false;
 
   var _sprint = {
+    runId: 0,
     active: false,
     celebrating: false,
     queue: [],
@@ -119,10 +120,25 @@
     certainty: 0.65,
     itemShownAt: 0,
     recording: false,
+    stopping: false,
+    transcribing: false,
+    pendingVoiceRetry: null,
     typeFallback: false,
     spokenDraft: "",
     lastFeedback: null
   };
+
+  function cancelSprintVoiceWork() {
+    if (!(_sprint.recording || _sprint.stopping || _sprint.transcribing)) return;
+    var eng = getAudioEngine();
+    if (eng && eng.isRecording && eng.isRecording()) {
+      try { eng.cancelRecording(); } catch (_e) {}
+    }
+    _sprint.recording = false;
+    _sprint.stopping = false;
+    _sprint.transcribing = false;
+    _sprint.runId += 1;
+  }
 
   /* ------------------------------------------------------------------------
    * Scoped Stylesheet Injection (ensures crisp 100dvh split, mobile panes,
@@ -317,6 +333,20 @@
     return Promise.resolve(true);
   }
 
+  function isPhase1(ctx) {
+    if (ctx && typeof ctx.isPhase1Nursing === "function") return ctx.isPhase1Nursing();
+    return typeof document !== "undefined" && Boolean(document.body && document.body.classList.contains("ui-phase1-nursing"));
+  }
+
+  function formatOetAtHome(reg) {
+    if (global.OetHomeProfileUI && typeof global.OetHomeProfileUI.formatOetAtHomeLabel === "function") {
+      return global.OetHomeProfileUI.formatOetAtHomeLabel(reg);
+    }
+    if (!reg || !reg.acceptsOetAtHome) return "Test Centre Only";
+    if (reg.id === "uk_nmc") return "Test Centre in Nepal (OET@Home non-venue only)";
+    return "OET@Home (non-venue only)";
+  }
+
   function api(ctx, path, opts) {
     if (ctx && typeof ctx.api === "function") {
       return ctx.api(path, opts);
@@ -327,6 +357,10 @@
     var sep = path.indexOf("?") >= 0 ? "&" : "?";
     var url = isPost ? path : path + sep + "learner=" + encodeURIComponent(learner);
     var headers = Object.assign({}, (opts && opts.headers) || {});
+    var devId = (ctx && typeof ctx.getDeviceId === "function" && ctx.getDeviceId()) || (global.localStorage && global.localStorage.getItem("oet_device_id")) || "";
+    if (devId && !headers["X-Oet-Device-Id"] && !/\/api\/(?:v1\/)?(?:config|health|sample-proof)\b/i.test(path)) {
+      headers["X-Oet-Device-Id"] = devId;
+    }
     var body = opts && opts.body;
     if (isPost && body && typeof body === "object") {
       headers["Content-Type"] = "application/json";
@@ -338,12 +372,23 @@
           if (!r.ok) {
             var err = new Error(d.message || d.error || ("Request failed (" + r.status + ")"));
             err.status = r.status;
+            err.code = (d && d.error) || null;
             err.data = d;
             throw err;
           }
           return d;
         });
       });
+  }
+
+  function isRetryableVoiceError(err) {
+    if (!err) return true;
+    if (err.handledPaywall || err.handledAuthPrompt || err.handledDeviceLimit) return false;
+    var code = err.code || (err.data && err.data.error) || "";
+    if (code === "guest_upload_cap_reached" || code === "guest_ip_cap_reached") return false;
+    var st = Number(err.status || 0);
+    if (!st) return true;
+    return st === 500 || st === 502 || st === 503 || st === 504 || st === 429;
   }
 
   function makeEvidenceId(ctx, prefix) {
@@ -428,6 +473,7 @@
       part_c: "Part C",
       reading_lock: "Reading Time (Locked)",
       writing_active: "Writing Letter",
+      ocr_upload: "Paper Photo Upload (10m)",
       rp1_prep: "Roleplay 1 · Prep",
       rp1_live: "Roleplay 1 · Consultation",
       rp2_prep: "Roleplay 2 · Prep",
@@ -732,6 +778,9 @@
       ov.classList.remove("hidden");
       ov.setAttribute("aria-hidden", "false");
     }
+    if (global.OetApp && typeof global.OetApp.syncWebViewBannerOffset === "function") {
+      global.OetApp.syncWebViewBannerOffset();
+    }
   }
 
   function closeExamOverlay() {
@@ -751,6 +800,12 @@
     });
     var fill = document.getElementById("examProgressFill");
     if (fill) fill.style.width = "0%";
+    if (global.OetApp && typeof global.OetApp.syncWebViewBannerOffset === "function") {
+      global.OetApp.syncWebViewBannerOffset();
+      if (typeof global.requestAnimationFrame === "function") {
+        global.requestAnimationFrame(global.OetApp.syncWebViewBannerOffset);
+      }
+    }
   }
 
   function hasUnsavedActiveExam() {
@@ -767,6 +822,9 @@
         if (_exam) {
           closeExamOverlay();
         }
+      }
+      if (h.indexOf("#/progress") !== 0) {
+        cancelSprintVoiceWork();
       }
     });
   }
@@ -842,11 +900,35 @@
       return;
     }
 
-    if (!st.examProfPinned) {
+    var phase1 = isPhase1(ctx);
+    var rawSub = String((st.routeQuery && st.routeQuery.subtest) || "").toLowerCase();
+    if (!rawSub) {
+      try {
+        var curH = String(global.location.hash || "");
+        var qPos = curH.indexOf("?");
+        if (qPos >= 0) rawSub = String(new URLSearchParams(curH.slice(qPos + 1)).get("subtest") || "").toLowerCase();
+      } catch (_e) {}
+    }
+    var activeSubtestFilter =
+      rawSub === "writing" ? "writing"
+      : rawSub === "speaking" ? "speaking"
+      : (rawSub === "lr" || rawSub === "reading" || rawSub === "listening") ? "lr"
+      : "";
+
+    if (phase1) {
+      st.examProfFilter = "nursing";
+    } else if (!st.examProfPinned) {
       st.examProfFilter = getActiveProfession(ctx);
     }
-    var profFilter = st.examProfFilter || getActiveProfession(ctx);
+    var profFilter = phase1 ? "nursing" : (st.examProfFilter || getActiveProfession(ctx));
     if (!st.selectedPacks) st.selectedPacks = Object.create(null);
+    if (!st.packFilters) st.packFilters = Object.create(null);
+
+    var visibleSubtests =
+      activeSubtestFilter === "writing" ? ["writing"]
+      : activeSubtestFilter === "speaking" ? ["speaking"]
+      : activeSubtestFilter === "lr" ? ["listening", "reading"]
+      : OET_SUBTESTS;
 
     var cr = dash.continuousReadiness || {};
     var regRule = dash.regulatorRule || {};
@@ -860,7 +942,10 @@
           : "Current readiness " + weakScore + "/500 vs " + weakFloor + " floor (" + (weakFloor - weakScore) + " pts gap).")
       : "Not benchmarked yet — start with a focused Quick Sprint or Full Mock toward your " + weakFloor + " target.";
 
-    var inProgress = Array.isArray(dash.inProgressExams) ? dash.inProgressExams : [];
+    var allInProgress = Array.isArray(dash.inProgressExams) ? dash.inProgressExams : [];
+    var inProgress = activeSubtestFilter
+      ? allInProgress.filter(function (ex) { return visibleSubtests.indexOf(ex.subtest) >= 0; })
+      : allInProgress;
     var resumeHtml = inProgress.length
       ? '<section class="card" style="border-left:4px solid var(--teal, #0d736a); background:linear-gradient(135deg,#f0fdfa 0%,#ffffff 75%);">' +
           '<div class="row-between" style="margin-bottom:8px;">' +
@@ -881,8 +966,8 @@
       : "";
 
     var specs = Array.isArray(cat.specs) ? cat.specs : [];
-    var quickSpecs = OET_SUBTESTS.map(function (sub) { return specs.find(function (s) { return s.subtest === sub && s.mode === "quick"; }); }).filter(Boolean);
-    var fullSpecs = OET_SUBTESTS.map(function (sub) { return specs.find(function (s) { return s.subtest === sub && s.mode === "full"; }); }).filter(Boolean);
+    var quickSpecs = visibleSubtests.map(function (sub) { return specs.find(function (s) { return s.subtest === sub && s.mode === "quick"; }); }).filter(Boolean);
+    var fullSpecs = visibleSubtests.map(function (sub) { return specs.find(function (s) { return s.subtest === sub && s.mode === "full"; }); }).filter(Boolean);
 
     var filterByProf = function (list) {
       if (profFilter === "all") return list;
@@ -913,6 +998,9 @@
         st.selectedPacks[selKey] = selectedVal;
       }
 
+      var showFilter = items.length > 10;
+      var savedQuery = showFilter ? String(st.packFilters[selKey] || "") : "";
+
       var packListHtml = items.map(function (it) {
         var val = it.baseId || it.id;
         var isSel = val === selectedVal;
@@ -921,14 +1009,34 @@
           : sp.subtest === "speaking"
             ? (it.setting || "Clinical Consultation") + (mode === "full" ? " · Auto-pairs Roleplay 2" : "")
             : (it.questionCount ? it.questionCount + " Questions" : "");
-        return '<button type="button" class="oet-pack-opt' + (isSel ? " selected" : "") + '" data-pick-key="' + esc(selKey) + '" data-pick-val="' + esc(val) + '">' +
+        var searchText = [it.title, extraMeta, it.patientName, it.recipientRole, it.setting, it.profession]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        var optCls = "oet-pack-opt" + (sp.subtest === "writing" ? "" : " oet-pack-item") + (isSel ? " selected" : "");
+        var optSearchAttr = sp.subtest === "writing" ? "" : ' data-pack-search="' + esc(searchText) + '"';
+        var optHtml = '<button type="button" class="' + optCls + '" data-pick-key="' + esc(selKey) + '" data-pick-val="' + esc(val) + '"' + optSearchAttr + '>' +
           '<span class="oet-pack-title">' +
             (it.profession ? '<span class="chip chip-neutral" style="padding:1px 6px;font-size:10.5px;margin-right:6px;">' + esc(it.profession.toUpperCase()) + '</span>' : '') +
             esc(it.title) +
           '</span>' +
           (extraMeta ? '<span class="oet-pack-meta">' + esc(extraMeta) + '</span>' : '') +
         '</button>';
+        if (sp.subtest === "writing") {
+          return '<div class="oet-pack-row oet-pack-item" data-pack-search="' + esc(searchText) + '">' +
+            optHtml +
+            '<button type="button" class="btn btn-ghost btn-sm oet-instant-case-btn" data-instant-paper-case="' + esc(val) + '" title="Upload Already-Written Paper Letter (Instant Grade)">Paper Photo &rarr;</button>' +
+          '</div>';
+        }
+        return optHtml;
       }).join("");
+
+      var filterBarHtml = showFilter
+        ? '<div class="oet-pack-filter-bar">' +
+            '<input type="search" class="oet-pack-filter-input" data-pack-filter="' + esc(selKey) + '" placeholder="Search ' + items.length + ' cases by title, patient, or setting…" aria-label="Filter ' + esc(sp.label) + ' cases" autocomplete="off" value="' + esc(savedQuery) + '" />' +
+            '<div class="oet-pack-filter-count tabular hidden" data-pack-count="' + esc(selKey) + '" aria-live="polite"></div>' +
+          '</div>'
+        : "";
 
       return '<article class="oet-subtest-card">' +
         '<div>' +
@@ -941,7 +1049,11 @@
             (sp.strictRules || []).map(function (r) { return '<li style="margin-bottom:3px;">' + esc(r) + '</li>'; }).join("") +
           '</ul>' +
           '<div class="field-label" style="margin-bottom:6px;">Choose Clinical Pack (' + items.length + ')</div>' +
-          '<div class="oet-pack-list" role="radiogroup" aria-label="' + esc(sp.label) + ' packs">' + packListHtml + '</div>' +
+          filterBarHtml +
+          '<div class="oet-pack-list" data-pack-list="' + esc(selKey) + '" role="radiogroup" aria-label="' + esc(sp.label) + ' packs">' +
+            packListHtml +
+            (showFilter ? '<div class="oet-pack-empty muted small hidden" data-pack-empty="' + esc(selKey) + '">No matching cases</div>' : "") +
+          '</div>' +
         '</div>' +
         '<button type="button" class="btn ' + (mode === "full" ? "btn-primary" : "btn-emerald") + ' btn-full" data-start-exam="' + esc(sp.subtest) + '" data-start-mode="' + esc(mode) + '">' +
           'Start ' + esc(capitalize(sp.subtest)) + ' ' + (mode === "full" ? "Full Mock" : "Quick Sprint") + ' &rarr;' +
@@ -949,48 +1061,94 @@
       '</article>';
     }
 
+    var pageTitle =
+      activeSubtestFilter === "writing" ? "OET Nursing Writing"
+      : activeSubtestFilter === "speaking" ? "OET Nursing Speaking"
+      : activeSubtestFilter === "lr" ? "OET Listening & Reading"
+      : (phase1 ? "OET Nursing Exam Center" : "OET Exam Center");
+
+    var pageSub =
+      activeSubtestFilter === "writing"
+        ? "Strict 6-criteria OET Nursing Writing grading, safety omission checks, and Grade C+ → Grade B rewrite diffs."
+      : activeSubtestFilter === "speaking"
+        ? "Accent-tolerant 9-criteria AI Patient Voice Roleplays (50% Linguistic + 50% Clinical Communication)."
+      : activeSubtestFilter === "lr"
+        ? "Timed OET Listening & Reading mocks with single-play clinical audio and strict Part A scanning clocks."
+      : "Identical strict 0–500 OET rubrics, clinical safety caps, and real test-day clocks.";
+
+    var showRecHero = !phase1 && !activeSubtestFilter;
+    var quickSubCopy = phase1
+      ? "Fast clinical mocks for busy hospital shifts — identical strict 0–500 OET scoring & detailed feedback."
+      : "Fast clinical mocks for busy hospital shifts — identical strict 0–500 scoring &amp; Mistake Clinic feedback.";
+    var gridCls = quickSpecs.length === 1 ? "stack-sm" : "grid-2";
+
+    var writingInputMode = st.writingInputMode === "handwritten_ocr" ? "handwritten_ocr" : "typed";
+    var writingCasesList = filterByProf(cat.writingCases || []);
+    var defaultInstantCaseId = (st.selectedPacks && (st.selectedPacks["writing:full"] || st.selectedPacks["writing:quick"])) || (writingCasesList[0] ? writingCasesList[0].id : "hip-replacement-discharge");
+    var writingModeBarHtml = (visibleSubtests.indexOf("writing") >= 0)
+      ? '<section class="paper-mode-bar" id="writingPaperModeBar">' +
+          '<div style="flex:1;min-width:220px;">' +
+            '<div class="small" style="font-weight:800;">Computer OET vs. Nepal Paper OET Format</div>' +
+            '<div class="small muted">Choose Timed Computer typing, Timed Paper Exam (adds 10m photo-upload window after writing), or upload an already-written paper letter immediately.</div>' +
+          '</div>' +
+          '<div class="row" style="flex-wrap:wrap;gap:8px;align-items:center;">' +
+            '<div class="segmented" role="radiogroup" aria-label="Writing exam input format">' +
+              '<button type="button" class="seg-btn' + (writingInputMode === "typed" ? " active" : "") + '" data-writing-input-mode="typed" aria-pressed="' + (writingInputMode === "typed") + '">Typed (Computer OET)</button>' +
+              '<button type="button" class="seg-btn' + (writingInputMode === "handwritten_ocr" ? " active" : "") + '" data-writing-input-mode="handwritten_ocr" aria-pressed="' + (writingInputMode === "handwritten_ocr") + '">Paper OET (Timed + Photo OCR)</button>' +
+            '</div>' +
+            '<button type="button" class="btn btn-amber btn-sm" id="btnOpenInstantPaper">Upload Already-Written Paper Letter (Instant Grade) &rarr;</button>' +
+          '</div>' +
+        '</section>'
+      : "";
+
     rootEl.innerHTML =
       '<div class="oet-ep-root">' +
         '<div class="row-between" style="flex-wrap:wrap;gap:12px;">' +
           '<div>' +
-            '<h1 class="page-title" style="margin:0;">OET Exam Center</h1>' +
-            '<p class="page-sub" style="margin:4px 0 0;">Identical strict 0–500 OET rubrics, clinical safety caps, and real test-day clocks.</p>' +
+            '<h1 class="page-title" style="margin:0;">' + esc(pageTitle) + '</h1>' +
+            '<p class="page-sub" style="margin:4px 0 0;">' + esc(pageSub) + '</p>' +
           '</div>' +
-          '<div class="segmented" role="tablist" aria-label="Filter Writing & Speaking by clinical track">' +
-            '<button type="button" class="seg-btn' + (profFilter === "nursing" ? " active" : "") + '" data-prof-filter="nursing">Nursing</button>' +
-            '<button type="button" class="seg-btn' + (profFilter === "medicine" ? " active" : "") + '" data-prof-filter="medicine">Medicine</button>' +
-            '<button type="button" class="seg-btn' + (profFilter === "all" ? " active" : "") + '" data-prof-filter="all">All Tracks</button>' +
-          '</div>' +
+          (phase1
+            ? '<span class="chip chip-teal">Nursing Track</span>'
+            : '<div class="segmented" role="tablist" aria-label="Filter Writing & Speaking by clinical track">' +
+                '<button type="button" class="seg-btn' + (profFilter === "nursing" ? " active" : "") + '" data-prof-filter="nursing">Nursing</button>' +
+                '<button type="button" class="seg-btn' + (profFilter === "medicine" ? " active" : "") + '" data-prof-filter="medicine">Medicine</button>' +
+                '<button type="button" class="seg-btn' + (profFilter === "all" ? " active" : "") + '" data-prof-filter="all">All Tracks</button>' +
+              '</div>') +
         '</div>' +
 
         resumeHtml +
 
-        '<section class="oet-rec-hero">' +
-          '<div style="flex:1;min-width:240px;">' +
-            '<span class="chip chip-teal">Recommended Next Mock · ' + esc(cr.regulatorLabel || regRule.pathwayName || "Your Regulator") + '</span>' +
-            '<h2 style="margin:8px 0 4px;font-size:20px;font-family:var(--font-display);">Focus on ' + esc(capitalize(weakest)) + '</h2>' +
-            '<p class="muted" style="margin:0;font-size:13.5px;">' + esc(weakNote) + '</p>' +
-          '</div>' +
-          '<div class="row" style="flex-wrap:wrap;gap:8px;">' +
-            '<button type="button" class="btn btn-emerald" data-start-exam="' + esc(weakest) + '" data-start-mode="quick">Start ' + esc(capitalize(weakest)) + ' Quick Sprint</button>' +
-            '<button type="button" class="btn btn-outline" data-start-exam="' + esc(weakest) + '" data-start-mode="full">Start Full Mock</button>' +
-          '</div>' +
-        '</section>' +
+        writingModeBarHtml +
+
+        (showRecHero
+          ? '<section class="oet-rec-hero">' +
+              '<div style="flex:1;min-width:240px;">' +
+                '<span class="chip chip-teal">Recommended Next Mock · ' + esc(cr.regulatorLabel || regRule.pathwayName || "Your Regulator") + '</span>' +
+                '<h2 style="margin:8px 0 4px;font-size:20px;font-family:var(--font-display);">Focus on ' + esc(capitalize(weakest)) + '</h2>' +
+                '<p class="muted" style="margin:0;font-size:13.5px;">' + esc(weakNote) + '</p>' +
+              '</div>' +
+              '<div class="row" style="flex-wrap:wrap;gap:8px;">' +
+                '<button type="button" class="btn btn-emerald" data-start-exam="' + esc(weakest) + '" data-start-mode="quick">Start ' + esc(capitalize(weakest)) + ' Quick Sprint</button>' +
+                '<button type="button" class="btn btn-outline" data-start-exam="' + esc(weakest) + '" data-start-mode="full">Start Full Mock</button>' +
+              '</div>' +
+            '</section>'
+          : '') +
 
         '<section class="stack-sm">' +
           '<div class="row-between" style="flex-wrap:wrap;gap:8px;">' +
-            '<div><h2 class="section-title" style="margin:0;">Shift-Friendly Quick Exam Sprints (5–20 Min)</h2><div class="muted small">Fast clinical mocks for busy hospital shifts — identical strict 0–500 scoring &amp; Mistake Clinic feedback.</div></div>' +
-            '<span class="chip chip-teal">Quick Sprints · 4 Subtests</span>' +
+            '<div><h2 class="section-title" style="margin:0;">Shift-Friendly Quick Exam Sprints (3–20 Min)</h2><div class="muted small">' + quickSubCopy + '</div></div>' +
+            '<span class="chip chip-teal">Quick Sprints · ' + quickSpecs.length + ' ' + (quickSpecs.length === 1 ? "Subtest" : "Subtests") + '</span>' +
           '</div>' +
-          '<div class="grid-2">' + quickSpecs.map(renderSpecCard).join("") + '</div>' +
+          '<div class="' + gridCls + '">' + quickSpecs.map(renderSpecCard).join("") + '</div>' +
         '</section>' +
 
         '<section class="stack-sm" style="margin-top:8px;">' +
           '<div class="row-between" style="flex-wrap:wrap;gap:8px;">' +
             '<div><h2 class="section-title" style="margin:0;">Full Strict OET-on-Computer Mocks</h2><div class="muted small">Official exam durations, irreversible Part A / Reading-Time locks, single-play audio, and 2-roleplay Speaking.</div></div>' +
-            '<span class="chip chip-violet">Strict Test-Day · 4 Subtests</span>' +
+            '<span class="chip chip-violet">Strict Test-Day · ' + fullSpecs.length + ' ' + (fullSpecs.length === 1 ? "Subtest" : "Subtests") + '</span>' +
           '</div>' +
-          '<div class="grid-2">' + fullSpecs.map(renderSpecCard).join("") + '</div>' +
+          '<div class="' + gridCls + '">' + fullSpecs.map(renderSpecCard).join("") + '</div>' +
         '</section>' +
       '</div>';
 
@@ -1007,9 +1165,65 @@
         var key = btn.getAttribute("data-pick-key");
         var val = btn.getAttribute("data-pick-val");
         st.selectedPacks[key] = val;
+        if (key && key.indexOf("writing:") === 0) {
+          st.lastPickedWritingCaseId = val;
+        }
         rootEl.querySelectorAll('[data-pick-key="' + key + '"]').forEach(function (other) {
           other.classList.toggle("selected", other.getAttribute("data-pick-val") === val);
         });
+      };
+    });
+
+    function applyPackFilter(filterInput) {
+      var key = filterInput.getAttribute("data-pack-filter");
+      if (!key) return;
+      var raw = String(filterInput.value || "");
+      st.packFilters[key] = raw;
+      var q = raw.trim().toLowerCase();
+      var cardEl = filterInput.closest(".oet-subtest-card") || rootEl;
+      var listEl = cardEl.querySelector('[data-pack-list="' + key + '"]');
+      if (!listEl) return;
+      var rows = listEl.querySelectorAll(".oet-pack-item");
+      var total = rows.length;
+      var visibleCount = 0;
+      rows.forEach(function (row) {
+        var hay = (row.getAttribute("data-pack-search") || row.textContent || "").toLowerCase();
+        var match = !q || hay.indexOf(q) >= 0;
+        row.classList.toggle("hidden", !match);
+        if (match) visibleCount += 1;
+      });
+      var countEl = cardEl.querySelector('[data-pack-count="' + key + '"]');
+      if (countEl) {
+        if (q) {
+          countEl.textContent = "Showing " + visibleCount + " of " + total;
+          countEl.classList.remove("hidden");
+        } else {
+          countEl.textContent = "";
+          countEl.classList.add("hidden");
+        }
+      }
+      var emptyEl = listEl.querySelector('[data-pack-empty="' + key + '"]');
+      if (emptyEl) {
+        emptyEl.classList.toggle("hidden", !(q && visibleCount === 0));
+      }
+    }
+
+    rootEl.querySelectorAll("[data-pack-filter]").forEach(function (inp) {
+      inp.addEventListener("input", function () {
+        applyPackFilter(inp);
+      });
+      if (inp.value && inp.value.trim()) {
+        applyPackFilter(inp);
+      }
+    });
+
+    rootEl.querySelectorAll("[data-instant-paper-case]").forEach(function (btn) {
+      btn.onclick = function () {
+        var cid = btn.getAttribute("data-instant-paper-case");
+        if (cid) {
+          st.lastPickedWritingCaseId = cid;
+          navigate(ctx, "#/exam/instant-paper?caseId=" + encodeURIComponent(cid));
+        }
       };
     });
 
@@ -1020,11 +1234,31 @@
       };
     });
 
+    rootEl.querySelectorAll("[data-writing-input-mode]").forEach(function (btn) {
+      btn.onclick = function () {
+        st.writingInputMode = btn.getAttribute("data-writing-input-mode") === "handwritten_ocr" ? "handwritten_ocr" : "typed";
+        renderExamCenter(ctx);
+      };
+    });
+
+    var instantPaperBtn = document.getElementById("btnOpenInstantPaper");
+    if (instantPaperBtn) {
+      instantPaperBtn.onclick = function () {
+        var chosenCase =
+          st.lastPickedWritingCaseId ||
+          (st.selectedPacks && (st.selectedPacks["writing:quick"] || st.selectedPacks["writing:full"])) ||
+          defaultInstantCaseId ||
+          "hip-replacement-discharge";
+        navigate(ctx, "#/exam/instant-paper?caseId=" + encodeURIComponent(chosenCase));
+      };
+    }
+
     rootEl.querySelectorAll("[data-start-exam]").forEach(function (btn) {
       btn.onclick = function () {
         var subtest = btn.getAttribute("data-start-exam");
         var mode = btn.getAttribute("data-start-mode") || "quick";
-        launchNewExam(subtest, mode, {}, ctx, btn);
+        var extra = subtest === "writing" ? { inputMode: st.writingInputMode === "handwritten_ocr" ? "handwritten_ocr" : "typed" } : {};
+        launchNewExam(subtest, mode, extra, ctx, btn);
       };
     });
   }
@@ -1051,8 +1285,443 @@
       })
       .catch(function (err) {
         if (triggerBtn) triggerBtn.disabled = false;
+        if (err && (err.handledPaywall || err.handledAuthPrompt || err.handledDeviceLimit)) return;
         showToast(ctx, (err && err.message) || "Could not start exam.", "error");
       });
+  }
+
+  var OCR_REVIEW_BANNER_TEXT =
+    "Check that we read your handwriting accurately — fix only OCR misreads (don't rewrite your English) then tap Grade Letter.";
+  var _fullCatalogCache = null;
+
+  function ensureFullWritingCatalog(ctx) {
+    if (_fullCatalogCache && Array.isArray(_fullCatalogCache.writingCases)) {
+      return Promise.resolve(_fullCatalogCache);
+    }
+    return api(ctx, "/api/v1/catalog").then(function (data) {
+      if (data && Array.isArray(data.writingCases)) {
+        _fullCatalogCache = data;
+      }
+      return data;
+    });
+  }
+
+  function downscaleImageFileToJpeg(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file) {
+        reject(new Error("No photo selected."));
+        return;
+      }
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error("Could not read photo file.")); };
+      reader.onload = function () {
+        var dataUrl = String(reader.result || "");
+        var fallbackB64 = dataUrl.indexOf(",") >= 0 ? dataUrl.slice(dataUrl.indexOf(",") + 1) : dataUrl;
+        var fallbackMime = file.type && /^image\/(jpeg|jpg|png|webp)$/i.test(file.type)
+          ? (file.type.toLowerCase() === "image/jpg" ? "image/jpeg" : file.type.toLowerCase())
+          : "image/jpeg";
+        var img = new Image();
+        img.onerror = function () {
+          resolve({
+            name: file.name || "letter-photo.jpg",
+            mimeType: fallbackMime,
+            dataBase64: fallbackB64,
+            dataUrl: dataUrl || ("data:" + fallbackMime + ";base64," + fallbackB64),
+            approxKb: Math.max(1, Math.round((fallbackB64.length * 0.75) / 1024))
+          });
+        };
+        img.onload = function () {
+          try {
+            var maxEdge = 1600;
+            var w = img.naturalWidth || img.width || 1200;
+            var h = img.naturalHeight || img.height || 1600;
+            if (w > maxEdge || h > maxEdge) {
+              var scale = maxEdge / Math.max(w, h);
+              w = Math.max(1, Math.round(w * scale));
+              h = Math.max(1, Math.round(h * scale));
+            }
+            var canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            var c2d = canvas.getContext("2d");
+            if (!c2d) throw new Error("Canvas unavailable");
+            c2d.fillStyle = "#ffffff";
+            c2d.fillRect(0, 0, w, h);
+            c2d.drawImage(img, 0, 0, w, h);
+            var outUrl = canvas.toDataURL("image/jpeg", 0.82);
+            var outB64 = outUrl.indexOf(",") >= 0 ? outUrl.slice(outUrl.indexOf(",") + 1) : outUrl;
+            resolve({
+              name: file.name || "letter-photo.jpg",
+              mimeType: "image/jpeg",
+              dataBase64: outB64,
+              dataUrl: outUrl,
+              approxKb: Math.max(1, Math.round((outB64.length * 0.75) / 1024))
+            });
+          } catch (_e) {
+            resolve({
+              name: file.name || "letter-photo.jpg",
+              mimeType: fallbackMime,
+              dataBase64: fallbackB64,
+              dataUrl: dataUrl || ("data:" + fallbackMime + ";base64," + fallbackB64),
+              approxKb: Math.max(1, Math.round((fallbackB64.length * 0.75) / 1024))
+            });
+          }
+        };
+        img.src = dataUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function buildHighlightedIllegibleHtml(text) {
+    var raw = String(text || "");
+    var re = /\[illegible\]/gi;
+    var matches = [];
+    var m;
+    while ((m = re.exec(raw)) !== null) {
+      matches.push({ index: m.index, len: m[0].length });
+    }
+    if (!matches.length) return "";
+    var snippets = matches.map(function (hit, idx) {
+      var start = Math.max(0, hit.index - 28);
+      var end = Math.min(raw.length, hit.index + hit.len + 28);
+      var before = raw.slice(start, hit.index);
+      var token = raw.slice(hit.index, hit.index + hit.len);
+      var after = raw.slice(hit.index + hit.len, end);
+      return '<div style="margin-top:4px;">' +
+        (start > 0 ? "…" : "") +
+        esc(before) +
+        '<mark class="ocr-illegible" data-illegible-pos="' + hit.index + '" data-illegible-len="' + hit.len + '" title="Tap to jump to this word in the editor">' + esc(token) + "</mark>" +
+        esc(after) +
+        (end < raw.length ? "…" : "") +
+      "</div>";
+    });
+    return '<div class="ocr-illegible-strip" id="ocr-illegible-strip">' +
+      '<div><strong>' + matches.length + ' unclear word' + (matches.length === 1 ? "" : "s") + ' flagged:</strong> Tap any highlighted <mark class="ocr-illegible">[illegible]</mark> span below to jump straight to it in the editor.</div>' +
+      snippets.join("") +
+    "</div>";
+  }
+
+  function wireIllegibleJumpers(hostEl, editorEl) {
+    if (!hostEl || !editorEl) return;
+    hostEl.querySelectorAll("mark.ocr-illegible[data-illegible-pos]").forEach(function (mk) {
+      mk.onclick = function () {
+        var pos = Number(mk.getAttribute("data-illegible-pos") || 0);
+        var len = Number(mk.getAttribute("data-illegible-len") || 11);
+        editorEl.focus();
+        try {
+          editorEl.setSelectionRange(pos, pos + len);
+        } catch (_e) {}
+      };
+    });
+  }
+
+  function renderOcrPhotoPanel(hostEl, photos, ocrState, opts) {
+    if (!hostEl) return;
+    var disabled = Boolean(opts && opts.disabled);
+    var busy = Boolean(ocrState && ocrState.busy);
+    var thumbsHtml = photos.length
+      ? '<div class="ocr-thumb-grid">' +
+          photos.map(function (ph, idx) {
+            return '<div class="ocr-thumb-card">' +
+              '<img class="ocr-thumb-img" data-clinical-draft="true" src="' + esc(ph.dataUrl) + '" alt="Handwritten OET letter page ' + (idx + 1) + '" />' +
+              '<div class="row-between small muted"><span>Page ' + (idx + 1) + " (~" + esc(String(ph.approxKb)) + ' KB)</span>' +
+              '<button type="button" class="btn btn-ghost btn-sm" data-ocr-remove="' + idx + '"' + (busy ? " disabled" : "") + '>Remove</button></div>' +
+            "</div>";
+          }).join("") +
+        "</div>"
+      : '<div class="small muted">Take or upload 1–2 clear photos of your handwritten OET referral letter (JPEG/PNG/WebP, auto-resized to &le;1600px for Nepal 4G; never saved to disk).</div>';
+
+    hostEl.innerHTML =
+      '<div class="ocr-panel" id="ocr-upload-panel">' +
+        '<div class="row-between" style="flex-wrap:wrap;gap:8px;">' +
+          '<div><strong class="small">Handwritten Paper Letter Photo OCR (1–2 Pages)</strong>' +
+          '<div class="small muted">Verbatim transcription — keeps your real spelling &amp; grammar untouched for honest grading.</div></div>' +
+          '<label class="btn btn-outline btn-sm" style="cursor:' + (disabled || busy ? "not-allowed" : "pointer") + ';">' +
+            (photos.length >= 2 ? "Max 2 Pages Added" : "Add Photo (" + photos.length + "/2)") +
+            '<input type="file" id="ocr-file-input" accept="image/*" capture="environment" multiple style="display:none;"' + (disabled || busy || photos.length >= 2 ? " disabled" : "") + ' />' +
+          "</label>" +
+        "</div>" +
+        thumbsHtml +
+        (ocrState && ocrState.error ? '<div class="alert alert-red small" style="margin:0;">' + esc(ocrState.error) + "</div>" : "") +
+        (ocrState && ocrState.warning ? '<div class="alert alert-amber small" style="margin:0;">' + esc(ocrState.warning) + "</div>" : "") +
+        '<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;">' +
+          '<button type="button" class="btn btn-primary btn-sm" id="btn-run-ocr"' + (disabled || busy || !photos.length ? " disabled" : "") + '>' +
+            (busy ? "Reading Handwriting…" : "Extract Handwriting (OCR)") +
+          "</button>" +
+          (ocrState && ocrState.extracted ? '<span class="chip chip-emerald">Transcribed (' + esc(String(ocrState.wordCount || 0)) + ' words · Zero disk storage)</span>' : "") +
+        "</div>" +
+      "</div>";
+
+    var fileInput = hostEl.querySelector("#ocr-file-input");
+    if (fileInput && opts && typeof opts.onFiles === "function") {
+      fileInput.onchange = function () {
+        var files = Array.prototype.slice.call(fileInput.files || []);
+        fileInput.value = "";
+        if (files.length) opts.onFiles(files);
+      };
+    }
+    hostEl.querySelectorAll("[data-ocr-remove]").forEach(function (btn) {
+      btn.onclick = function () {
+        var idx = Number(btn.getAttribute("data-ocr-remove"));
+        if (opts && typeof opts.onRemove === "function") opts.onRemove(idx);
+      };
+    });
+    var runBtn = hostEl.querySelector("#btn-run-ocr");
+    if (runBtn && opts && typeof opts.onRunOcr === "function") {
+      runBtn.onclick = opts.onRunOcr;
+    }
+  }
+
+  /* ---- INSTANT PAPER RUNNER (`#/exam/instant-paper?caseId=<id>`) ---- */
+  function startInstantPaperRunner(ctx) {
+    var st = getState(ctx);
+    var requestedCaseId = String((st.routeQuery && st.routeQuery.caseId) || "").trim();
+    if (!requestedCaseId) {
+      try {
+        var curH = String(global.location.hash || "");
+        var qPos = curH.indexOf("?");
+        if (qPos >= 0) requestedCaseId = String(new URLSearchParams(curH.slice(qPos + 1)).get("caseId") || "").trim();
+      } catch (_e) {}
+    }
+    var els = getExamOverlayEls(ctx);
+    var phase1 = isPhase1(ctx);
+
+    _exam = {
+      sessionId: "instant-paper",
+      subtest: "writing",
+      mode: "practice",
+      phaseId: "ocr_upload",
+      submitted: false,
+      exited: false,
+      clockPaused: true
+    };
+
+    ensureFullWritingCatalog(ctx).then(function (fullCat) {
+      var allCases = Array.isArray(fullCat && fullCat.writingCases) ? fullCat.writingCases : [];
+      var cases = phase1 ? allCases.filter(function (c) { return c.profession === "nursing"; }) : allCases;
+      if (!cases.length) cases = allCases;
+      if (!cases.length) throw new Error("No Writing cases available.");
+
+      var selectedCase = cases.find(function (c) { return c.id === requestedCaseId; }) || cases[0];
+      var photos = [];
+      var draft = "";
+      var ocrState = { busy: false, extracted: false, wordCount: 0, illegibleCount: 0, warning: null, error: null };
+
+      var renderInstant = function () {
+        var bw = countLetterBodyWordsClient(draft);
+        var markerLeft = Math.max(0, Math.min(100, Math.round((bw / 300) * 100)));
+        if (els.fill) els.fill.style.width = ocrState.extracted ? "82%" : "45%";
+        if (els.topbar) {
+          els.topbar.innerHTML =
+            '<div style="min-width:0;">' +
+              '<div style="font-weight:800;font-size:14.5px;font-family:var(--font-display);">Instant Grade Paper Letter — ' + esc(selectedCase.title) + '</div>' +
+              '<div class="small muted">No Timer Lock · Nepal Paper OET Photo OCR · Spellcheck OFF · Target 180–200 body words</div>' +
+            '</div>' +
+            '<div class="row" style="gap:8px;flex-wrap:wrap;">' +
+              '<span class="chip chip-amber">Instant Paper Mode</span>' +
+              '<span class="chip chip-neutral" id="wr-word-pill">' + bw + ' body words</span>' +
+            '</div>';
+        }
+        if (els.footer) {
+          els.footer.innerHTML =
+            '<div class="row"><button type="button" class="btn btn-ghost btn-sm" id="ip-exit-btn">&larr; Back to Writing</button></div>' +
+            '<div class="row"><button type="button" class="btn btn-primary" id="ip-grade-btn">Grade Letter</button></div>';
+        }
+
+        els.stage.innerHTML =
+          '<div class="mobile-pane-tabs">' +
+            '<div class="segmented" role="tablist" aria-label="Instant Paper panes">' +
+              '<button type="button" class="seg-btn" id="wr-tab-a" role="tab" aria-selected="false">Case Notes</button>' +
+              '<button type="button" class="seg-btn active" id="wr-tab-b" role="tab" aria-selected="true">Photo &amp; Letter (' + bw + 'w)</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="exam-split pane-b-active" id="wr-split">' +
+            '<div class="card exam-pane-scroll exam-pane-a no-copy" id="wr-notes-pane">' +
+              '<div class="exam-pane-sticky-head row-between" style="flex-wrap:wrap;gap:8px;">' +
+                '<h3 class="section-title" style="margin:0;">Clinical Case Notes</h3>' +
+                '<select id="ip-case-select" class="input-select" style="max-width:240px;font-size:12.5px;" aria-label="Select OET Nursing Writing case">' +
+                  cases.map(function (c) {
+                    return '<option value="' + esc(c.id) + '"' + (c.id === selectedCase.id ? " selected" : "") + '>' + esc(c.title) + "</option>";
+                  }).join("") +
+                "</select>" +
+              "</div>" +
+              '<div class="small" style="margin-bottom:10px;"><strong>Patient:</strong> ' + esc(selectedCase.patientName) + ' (' + esc(selectedCase.patientAgeSex || "") + ') · <strong>To:</strong> ' + esc(selectedCase.recipientRole) + '</div>' +
+              '<div class="alert alert-blue small">' + esc(selectedCase.taskPrompt) + '</div>' +
+              '<div>' +
+                (selectedCase.sections || []).map(function (s) {
+                  return '<div class="list-row-col"><strong class="small">' + esc(s.heading) + '</strong>' +
+                    '<ul style="margin:2px 0 0 18px;padding:0;font-size:13.5px;">' +
+                      (s.bullets || []).map(function (b) { return '<li style="margin-bottom:4px;">' + esc(b) + "</li>"; }).join("") +
+                    "</ul></div>";
+                }).join("") +
+              '</div>' +
+            '</div>' +
+            '<div class="card exam-pane-scroll exam-pane-b" style="display:flex;flex-direction:column;">' +
+              '<div class="row-between" style="margin-bottom:8px;">' +
+                '<h3 class="section-title" style="margin:0;">Upload Paper Photo &amp; Review Text</h3>' +
+                '<span class="small muted tabular">Body target: 180–200w</span>' +
+              '</div>' +
+              '<div id="ip-ocr-host"></div>' +
+              (ocrState.extracted ? '<div class="ocr-review-banner" id="ocr-review-banner"><strong>OCR Review:</strong> ' + esc(OCR_REVIEW_BANNER_TEXT) + "</div>" : "") +
+              '<div id="ocr-illegible-host">' + buildHighlightedIllegibleHtml(draft) + '</div>' +
+              '<div class="safe-zone-track" title="180–200 body word OET safe zone"><div class="safe-zone-band"></div><div class="safe-zone-marker" id="wr-word-marker" style="left:' + markerLeft + '%;"></div></div>' +
+              '<div class="row-between small muted" style="margin-bottom:8px;font-size:11.5px;"><span>0w</span><span>180–200w Safe Zone</span><span>300w+</span></div>' +
+              '<div id="wr-inline-alert"></div>' +
+              '<textarea id="wr-editor" class="input-area" rows="14" style="flex:1 1 auto;min-height:240px;font-family:var(--font-sans);line-height:1.6;" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" placeholder="Upload 1–2 photos of your handwritten paper letter above and tap Extract Handwriting (OCR), or review your transcribed text here…">' + esc(draft) + '</textarea>' +
+              '<div class="muted small" style="margin-top:8px;">Spellcheck OFF · Photos are processed in memory only and never saved to disk.</div>' +
+            '</div>' +
+          '</div>';
+
+        wireMobilePaneSwitcher(
+          document.getElementById("wr-split"),
+          document.getElementById("wr-tab-a"),
+          document.getElementById("wr-tab-b"),
+          "b"
+        );
+        blockCopyPaste(document.getElementById("wr-notes-pane"));
+
+        var caseSel = document.getElementById("ip-case-select");
+        if (caseSel) {
+          caseSel.onchange = function () {
+            var next = cases.find(function (c) { return c.id === caseSel.value; });
+            if (next) {
+              selectedCase = next;
+              try {
+                if (global.history && global.history.replaceState) {
+                  global.history.replaceState(null, "", "#/exam/instant-paper?caseId=" + encodeURIComponent(next.id));
+                }
+              } catch (_e) {}
+              renderInstant();
+            }
+          };
+        }
+
+        var editor = document.getElementById("wr-editor");
+        var illHost = document.getElementById("ocr-illegible-host");
+        var updateWords = function () {
+          draft = editor ? editor.value : draft;
+          var curBw = countLetterBodyWordsClient(draft);
+          var pill = document.getElementById("wr-word-pill");
+          if (pill) {
+            pill.textContent = curBw + " body words";
+            pill.className = "chip " + (curBw >= 175 && curBw <= 215 ? "chip-emerald" : curBw > 235 ? "chip-rose" : "chip-neutral");
+          }
+          var marker = document.getElementById("wr-word-marker");
+          if (marker) marker.style.left = Math.max(0, Math.min(100, Math.round((curBw / 300) * 100))) + "%";
+          var tabB = document.getElementById("wr-tab-b");
+          if (tabB) tabB.textContent = "Photo & Letter (" + curBw + "w)";
+          if (illHost) {
+            illHost.innerHTML = buildHighlightedIllegibleHtml(draft);
+            wireIllegibleJumpers(illHost, editor);
+          }
+        };
+        if (editor) {
+          editor.oninput = updateWords;
+          wireIllegibleJumpers(illHost, editor);
+        }
+
+        renderOcrPhotoPanel(document.getElementById("ip-ocr-host"), photos, ocrState, {
+          disabled: false,
+          onFiles: function (files) {
+            var slots = Math.max(0, 2 - photos.length);
+            var batch = files.slice(0, slots);
+            Promise.all(batch.map(downscaleImageFileToJpeg))
+              .then(function (encoded) {
+                photos = photos.concat(encoded).slice(0, 2);
+                ocrState.error = null;
+                renderInstant();
+              })
+              .catch(function (err) {
+                ocrState.error = (err && err.message) || "Could not process photo.";
+                renderInstant();
+              });
+          },
+          onRemove: function (idx) {
+            photos.splice(idx, 1);
+            renderInstant();
+          },
+          onRunOcr: function () {
+            if (!photos.length || ocrState.busy) return;
+            ocrState.busy = true;
+            ocrState.error = null;
+            renderInstant();
+            api(ctx, "/api/v1/writing/ocr", {
+              method: "POST",
+              body: {
+                caseId: selectedCase.id,
+                images: photos.map(function (p) { return { mimeType: p.mimeType, dataBase64: p.dataBase64 }; })
+              }
+            }).then(function (res) {
+              ocrState.busy = false;
+              ocrState.extracted = true;
+              ocrState.wordCount = Number(res.wordCount || 0);
+              ocrState.illegibleCount = Number(res.illegibleCount || 0);
+              ocrState.warning = res.warning || null;
+              draft = String(res.transcript || "");
+              renderInstant();
+            }).catch(function (err) {
+              ocrState.busy = false;
+              if (err && (err.handledPaywall || err.handledAuthPrompt || err.handledDeviceLimit)) {
+                renderInstant();
+                return;
+              }
+              ocrState.error = (err && err.message) || "Could not read handwriting. Please retry in bright lighting.";
+              renderInstant();
+            });
+          }
+        });
+
+        var exitBtn = document.getElementById("ip-exit-btn");
+        if (exitBtn) {
+          exitBtn.onclick = function () {
+            if (_exam) _exam.exited = true;
+            closeExamOverlay();
+            navigate(ctx, phase1 ? "#/exams?subtest=writing" : "#/exams");
+          };
+        }
+
+        var gradeBtn = document.getElementById("ip-grade-btn");
+        if (gradeBtn) {
+          gradeBtn.onclick = function () {
+            var text = String((editor && editor.value) || draft || "").trim();
+            if (!text) {
+              var ab = document.getElementById("wr-inline-alert");
+              if (ab) ab.innerHTML = '<div class="alert alert-amber small">Upload your paper photo and run OCR (or paste your transcribed letter) before grading.</div>';
+              return;
+            }
+            if (els.stage) els.stage.innerHTML = '<div class="card"><div class="row"><span class="spinner"></span><span class="muted">Running strict 6-criteria OET Writing rubric + safety omission &amp; copy-paste audit…</span></div></div>';
+            if (els.footer) els.footer.innerHTML = "";
+            api(ctx, "/api/v1/writing/grade", {
+              method: "POST",
+              body: {
+                caseId: selectedCase.id,
+                letter: text,
+                inputMode: "handwritten_ocr"
+              }
+            }).then(function (res) {
+              var merged = Object.assign({}, res, {
+                subtest: "writing",
+                mode: "practice",
+                inputMode: res.inputMode || "handwritten_ocr"
+              });
+              completeExamSubmission(merged, "Instant Paper Letter — " + selectedCase.title, "writing", "practice", ctx);
+            }).catch(function (err) {
+              if (err && (err.handledPaywall || err.handledAuthPrompt || err.handledDeviceLimit)) {
+                draft = text;
+                renderInstant();
+                return;
+              }
+              renderRunnerError("Writing Grading Failed", (err && err.message) || "Please retry.", ctx, renderInstant);
+            });
+          };
+        }
+      };
+
+      renderInstant();
+    }).catch(function (err) {
+      renderRunnerError("Could Not Open Instant Paper Mode", (err && err.message) || "Network error.", ctx);
+    });
   }
 
   /* ------------------------------------------------------------------------
@@ -1067,6 +1736,10 @@
 
     openExamOverlay();
     wireExamBugButton(ctx, examId);
+    if (examId === "instant-paper") {
+      startInstantPaperRunner(ctx);
+      return;
+    }
     var els = getExamOverlayEls(ctx);
     if (els.stage) {
       els.stage.innerHTML = '<div class="card"><div class="row"><span class="spinner"></span><span class="muted">Preparing strict OET exam environment…</span></div></div>';
@@ -1207,10 +1880,13 @@
     if (ctx && typeof ctx.refreshDashboard === "function") {
       Promise.resolve(ctx.refreshDashboard()).catch(function () {});
     }
-    if (String(global.location.hash || "") === "#/exams") {
+    var targetHash = isPhase1(ctx)
+      ? "#/exams?subtest=" + (subtest === "writing" ? "writing" : subtest === "speaking" ? "speaking" : "lr")
+      : "#/exams";
+    if (String(global.location.hash || "") === targetHash) {
       renderExamCenter(ctx);
     } else {
-      navigate(ctx, "#/exams");
+      navigate(ctx, targetHash);
     }
   }
 
@@ -2054,34 +2730,46 @@
     renderPhase();
   }
 
-  /* ---- RUNNER 3: WRITING (5m/2m Read Lock -> Split-Pane + #wr-editor spellcheck OFF + Revise Loop) ---- */
+  /* ---- RUNNER 3: WRITING (3-State: reading_lock -> writing_active -> optional ocr_upload) ---- */
   function startWritingRunner(data, ctx) {
     var session = data.session;
     var spec = data.spec;
     var caseNotes = data.caseNotes;
-    var isLockedPhase = session.currentPhase === "reading_lock";
+    var inputMode = (data.inputMode || (session.state && session.state.inputMode) || "typed") === "handwritten_ocr"
+      ? "handwritten_ocr"
+      : "typed";
+    var currentPhase = session.currentPhase === "ocr_upload"
+      ? "ocr_upload"
+      : session.currentPhase === "writing_active"
+        ? "writing_active"
+        : "reading_lock";
     var draft = data.savedDraft || "";
     var initialRemaining = typeof data.remainingPhaseSeconds === "number" ? data.remainingPhaseSeconds : null;
     var checkedBackup = false;
     var hlSet = new Set();
     var writingStartPerf = performance.now();
+    var ocrPhotos = [];
+    var ocrState = { busy: false, extracted: false, wordCount: 0, illegibleCount: 0, warning: null, error: null };
 
     _exam = {
       sessionId: session.id,
       subtest: "writing",
       mode: session.mode,
-      phaseId: session.currentPhase,
+      phaseId: currentPhase,
       submitted: false,
       exited: false,
       clockPaused: false
     };
 
     var persistLocal = function () {
-      if (!isLockedPhase) saveLocalBackup(session.id, { subtest: "writing", draft: draft });
+      if (currentPhase !== "reading_lock") saveLocalBackup(session.id, { subtest: "writing", draft: draft });
     };
 
     var renderWriting = function () {
-      var phase = isLockedPhase ? spec.phases[0] : spec.phases[1];
+      var isLockedPhase = currentPhase === "reading_lock";
+      var isOcrUpload = currentPhase === "ocr_upload";
+      var isPaperMode = inputMode === "handwritten_ocr";
+      var phase = (spec.phases || []).find(function (p) { return p.id === currentPhase; }) || (isLockedPhase ? spec.phases[0] : spec.phases[1]);
       _exam.phaseId = phase.id;
       if (!isLockedPhase) writingStartPerf = performance.now();
       var phaseDuration = initialRemaining !== null ? initialRemaining : phase.durationSeconds;
@@ -2090,15 +2778,16 @@
       var initWords = countLetterBodyWordsClient(draft);
       var els = getExamOverlayEls(ctx);
 
-      if (els.fill) els.fill.style.width = isLockedPhase ? "18%" : "68%";
+      if (els.fill) els.fill.style.width = isLockedPhase ? "18%" : isOcrUpload ? "88%" : "68%";
 
       if (els.topbar) {
         els.topbar.innerHTML =
           '<div style="min-width:0;">' +
-            '<div style="font-weight:800;font-size:14.5px;font-family:var(--font-display);">' + esc(spec.label + " — " + caseNotes.title) + '</div>' +
+            '<div style="font-weight:800;font-size:14.5px;font-family:var(--font-display);">' + esc(spec.label + (isPaperMode ? " (Paper OCR)" : "") + " — " + caseNotes.title) + '</div>' +
             '<div class="small muted">' + esc(phase.label) + " · Spellcheck OFF · Target 180–200 body words" + (data.parentAttemptId && typeof data.previousScore === "number" ? " · Revising " + data.previousScore + "/500 draft" : "") + '</div>' +
           '</div>' +
           '<div class="row" style="gap:8px;flex-wrap:wrap;">' +
+            (isPaperMode ? '<span class="chip chip-amber">Paper OET</span>' : '') +
             '<span class="exam-clock" id="wr-clock">' + formatClock(phaseDuration) + '</span>' +
             '<span class="chip chip-neutral" id="wr-word-pill">' + initWords + ' body words</span>' +
           '</div>';
@@ -2107,10 +2796,13 @@
       if (els.footer) {
         els.footer.innerHTML =
           '<div class="row"><button type="button" class="btn btn-ghost btn-sm" id="wr-pause-btn">Save &amp; Pause</button></div>' +
-          '<div class="row">' +
+          '<div class="row" style="gap:8px;flex-wrap:wrap;">' +
             (isLockedPhase
               ? '<button type="button" class="btn btn-amber" id="wr-unlock-now">Start Writing &rarr;</button>'
-              : '<button type="button" class="btn btn-primary" id="wr-submit-btn">Submit Referral Letter</button>') +
+              : (isPaperMode && !isOcrUpload
+                  ? '<button type="button" class="btn btn-amber" id="wr-enter-ocr-btn">Finished Paper Letter &rarr; Upload Photo</button>'
+                  : '') +
+                '<button type="button" class="btn btn-primary" id="wr-submit-btn">Submit Referral Letter</button>') +
           '</div>';
       }
 
@@ -2124,8 +2816,12 @@
           '</div>' +
         '</div>' +
         (isLockedPhase
-          ? '<div class="lock-banner"><strong>Official OET Reading Time Active:</strong> Study the case notes and decide which clinical facts to prioritize vs. cut. Your editor unlocks automatically at 00:00 (or tap <strong>Start Writing &rarr;</strong> when ready).</div>'
-          : '') +
+          ? '<div class="lock-banner"><strong>Official OET Reading Time Active:</strong> Study the case notes and decide which clinical facts to prioritize vs. cut. Your ' + (isPaperMode ? "paper writing timer" : "editor") + ' unlocks automatically at 00:00 (or tap <strong>Start Writing &rarr;</strong> when ready).</div>'
+          : isOcrUpload
+            ? '<div class="lock-banner" style="border-color:#0284c7;background:#f0f9ff;color:#0c4a6e;"><strong>10-Minute Paper Photo Upload Window:</strong> Photograph your handwritten letter below (1–2 pages), run verbatim OCR, fix only OCR misreads, and tap <strong>Submit Referral Letter</strong>.</div>'
+            : isPaperMode
+              ? '<div class="alert alert-blue small" style="margin-bottom:10px;"><strong>Timed Paper OET Mode:</strong> Write on real lined paper while the clock runs. When you finish (or at 00:00), a 10-minute Photo Upload &amp; OCR review window opens automatically.</div>'
+              : '') +
         '<div class="exam-split ' + (isLockedPhase ? "pane-a-active" : "pane-b-active") + '" id="wr-split">' +
           '<div class="card exam-pane-scroll exam-pane-a no-copy" id="wr-notes-pane">' +
             '<div class="exam-pane-sticky-head row-between">' +
@@ -2149,14 +2845,17 @@
           '</div>' +
           '<div class="card exam-pane-scroll exam-pane-b" style="display:flex;flex-direction:column;">' +
             '<div class="row-between" style="margin-bottom:8px;">' +
-              '<h3 class="section-title" style="margin:0;">Your Referral Letter</h3>' +
+              '<h3 class="section-title" style="margin:0;">' + (isPaperMode ? "Your Paper Letter &amp; OCR Review" : "Your Referral Letter") + '</h3>' +
               '<span class="small muted tabular">Body target: 180–200w</span>' +
             '</div>' +
+            (isPaperMode && !isLockedPhase ? '<div id="wr-ocr-host"></div>' : '') +
+            (isPaperMode && ocrState.extracted ? '<div class="ocr-review-banner" id="ocr-review-banner"><strong>OCR Review:</strong> ' + esc(OCR_REVIEW_BANNER_TEXT) + '</div>' : '') +
+            (isPaperMode ? '<div id="ocr-illegible-host">' + buildHighlightedIllegibleHtml(draft) + '</div>' : '') +
             '<div class="safe-zone-track" title="180–200 body word OET safe zone"><div class="safe-zone-band"></div><div class="safe-zone-marker" id="wr-word-marker" style="left:' + markerLeft + '%;"></div></div>' +
             '<div class="row-between small muted" style="margin-bottom:8px;font-size:11.5px;"><span>0w</span><span>180–200w Safe Zone</span><span>300w+</span></div>' +
             '<div id="wr-recovery-host"></div>' +
             '<div id="wr-inline-alert"></div>' +
-            '<textarea id="wr-editor" class="input-area" rows="16" style="flex:1 1 auto;min-height:280px;font-family:var(--font-sans);line-height:1.6;" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"' + (isLockedPhase ? " disabled" : "") + ' placeholder="' + (isLockedPhase ? "Editor locked during OET Reading Time…" : "Write your formal clinical referral letter here (spellcheck disabled like real OET on Computer)…") + '">' + esc(draft) + '</textarea>' +
+            '<textarea id="wr-editor" class="input-area" rows="16" style="flex:1 1 auto;min-height:260px;font-family:var(--font-sans);line-height:1.6;" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"' + (isLockedPhase ? " disabled" : "") + ' placeholder="' + (isLockedPhase ? "Editor locked during OET Reading Time…" : isPaperMode ? "Upload your handwritten letter photo above (during Writing or 10m Upload Window) to transcribe verbatim here…" : "Write your formal clinical referral letter here (spellcheck disabled like real OET on Computer)…") + '">' + esc(draft) + '</textarea>' +
             '<div class="muted small" style="margin-top:8px;">Spellcheck OFF · Ctrl/Cmd+S saves draft · Auto-backed up every 30s.</div>' +
           '</div>' +
         '</div>';
@@ -2173,6 +2872,7 @@
       if (!isLockedPhase) wireHighlighters(notesPane, hlSet);
 
       var editor = document.getElementById("wr-editor");
+      var illHost = document.getElementById("ocr-illegible-host");
       var updateWords = function () {
         draft = editor ? editor.value : draft;
         var bw = countLetterBodyWordsClient(draft);
@@ -2187,6 +2887,10 @@
         }
         var tabB = document.getElementById("wr-tab-b");
         if (tabB) tabB.textContent = "Letter (" + bw + "w)";
+        if (isPaperMode && illHost) {
+          illHost.innerHTML = buildHighlightedIllegibleHtml(draft);
+          wireIllegibleJumpers(illHost, editor);
+        }
       };
 
       if (editor) {
@@ -2199,15 +2903,77 @@
             e.preventDefault();
             persistLocal();
             var cpBody = isLockedPhase
-              ? { nextPhase: "reading_lock", remainingSeconds: currentRemainingSec }
-              : { nextPhase: "writing_active", draft: draft, remainingSeconds: currentRemainingSec };
+              ? { nextPhase: currentPhase, remainingSeconds: currentRemainingSec }
+              : { nextPhase: currentPhase, draft: draft, remainingSeconds: currentRemainingSec };
             api(ctx, "/api/v1/exams/" + session.id + "/checkpoint", { method: "POST", body: cpBody })
               .then(function () { showToast(ctx, "Draft saved."); })
               .catch(function () { showToast(ctx, "Saved locally on this device.", "info"); });
           }
         };
+        if (isPaperMode && illHost) wireIllegibleJumpers(illHost, editor);
       }
       updateWords();
+
+      if (isPaperMode && !isLockedPhase) {
+        renderOcrPhotoPanel(document.getElementById("wr-ocr-host"), ocrPhotos, ocrState, {
+          disabled: false,
+          onFiles: function (files) {
+            var slots = Math.max(0, 2 - ocrPhotos.length);
+            var batch = files.slice(0, slots);
+            Promise.all(batch.map(downscaleImageFileToJpeg))
+              .then(function (encoded) {
+                ocrPhotos = ocrPhotos.concat(encoded).slice(0, 2);
+                ocrState.error = null;
+                initialRemaining = currentRemainingSec;
+                renderWriting();
+              })
+              .catch(function (err) {
+                ocrState.error = (err && err.message) || "Could not process photo.";
+                initialRemaining = currentRemainingSec;
+                renderWriting();
+              });
+          },
+          onRemove: function (idx) {
+            ocrPhotos.splice(idx, 1);
+            initialRemaining = currentRemainingSec;
+            renderWriting();
+          },
+          onRunOcr: function () {
+            if (!ocrPhotos.length || ocrState.busy) return;
+            ocrState.busy = true;
+            ocrState.error = null;
+            initialRemaining = currentRemainingSec;
+            renderWriting();
+            api(ctx, "/api/v1/writing/ocr", {
+              method: "POST",
+              body: {
+                caseId: caseNotes.id,
+                examSessionId: session.id,
+                images: ocrPhotos.map(function (p) { return { mimeType: p.mimeType, dataBase64: p.dataBase64 }; })
+              }
+            }).then(function (res) {
+              ocrState.busy = false;
+              ocrState.extracted = true;
+              ocrState.wordCount = Number(res.wordCount || 0);
+              ocrState.illegibleCount = Number(res.illegibleCount || 0);
+              ocrState.warning = res.warning || null;
+              draft = String(res.transcript || "");
+              persistLocal();
+              initialRemaining = currentRemainingSec;
+              renderWriting();
+            }).catch(function (err) {
+              ocrState.busy = false;
+              initialRemaining = currentRemainingSec;
+              if (err && (err.handledPaywall || err.handledAuthPrompt || err.handledDeviceLimit)) {
+                renderWriting();
+                return;
+              }
+              ocrState.error = (err && err.message) || "Could not read handwriting. Please retry.";
+              renderWriting();
+            });
+          }
+        });
+      }
 
       if (!isLockedPhase && !checkedBackup) {
         checkedBackup = true;
@@ -2234,15 +3000,33 @@
           method: "POST",
           body: { nextPhase: "writing_active" }
         }).then(function () {
-          isLockedPhase = false;
+          currentPhase = "writing_active";
           renderWriting();
         }).catch(function (err) {
           if (err && err.status === 409) {
-            isLockedPhase = false;
+            currentPhase = "writing_active";
             renderWriting();
             return;
           }
           renderRunnerError("Could Not Unlock Writing", (err && err.message) || "Network error.", ctx, unlockWriting);
+        });
+      };
+
+      var enterOcrUploadPhase = function () {
+        clearExamTimers();
+        api(ctx, "/api/v1/exams/" + session.id + "/checkpoint", {
+          method: "POST",
+          body: { nextPhase: "ocr_upload", draft: draft }
+        }).then(function () {
+          currentPhase = "ocr_upload";
+          renderWriting();
+        }).catch(function (err) {
+          if (err && err.status === 409) {
+            currentPhase = "ocr_upload";
+            renderWriting();
+            return;
+          }
+          renderRunnerError("Could Not Open Paper Photo Upload Window", (err && err.message) || "Network error.", ctx, enterOcrUploadPhase);
         });
       };
 
@@ -2256,8 +3040,8 @@
         clearExamTimers();
         persistLocal();
         var cpBody = isLockedPhase
-          ? { nextPhase: "reading_lock", remainingSeconds: currentRemainingSec }
-          : { nextPhase: "writing_active", draft: draft, remainingSeconds: currentRemainingSec };
+          ? { nextPhase: currentPhase, remainingSeconds: currentRemainingSec }
+          : { nextPhase: currentPhase, draft: draft, remainingSeconds: currentRemainingSec };
         api(ctx, "/api/v1/exams/" + session.id + "/checkpoint", { method: "POST", body: cpBody })
           .then(function () { clearLocalBackup(session.id); })
           .catch(function () {})
@@ -2271,18 +3055,44 @@
             if (_exam) _exam.exited = true;
             closeExamOverlay();
             showToast(ctx, "Writing draft saved — resume anytime.");
-            navigate(ctx, "#/exams");
+            navigate(ctx, isPhase1(ctx) ? "#/exams?subtest=writing" : "#/exams");
           });
       };
 
       var submitWriting = function (fromTimer) {
         var text = String((editor && editor.value) || draft || "").trim();
         if (!text) {
+          if (fromTimer && isPaperMode && isOcrUpload) {
+            clearExamTimers();
+            if (els.stage) {
+              els.stage.innerHTML =
+                '<div class="card stack-sm">' +
+                  '<div class="alert alert-amber"><strong>Upload Window Ended — Switch to Instant Paper Grade:</strong> Your 10-minute photo upload window ended before OCR text was extracted. Nothing was lost and no 0-mark attempt was submitted.</div>' +
+                  '<div class="row" style="gap:8px;flex-wrap:wrap;">' +
+                    '<button type="button" class="btn btn-primary" id="wr-switch-instant-paper">Switch to Instant Paper Grade &rarr;</button>' +
+                    '<button type="button" class="btn btn-outline" id="wr-back-to-exams">Back to Writing</button>' +
+                  '</div>' +
+                '</div>';
+            }
+            if (els.footer) els.footer.innerHTML = "";
+            var swBtn = document.getElementById("wr-switch-instant-paper");
+            if (swBtn) swBtn.onclick = function () {
+              if (_exam) _exam.exited = true;
+              navigate(ctx, "#/exam/instant-paper?caseId=" + encodeURIComponent(caseNotes.id));
+            };
+            var bkBtn = document.getElementById("wr-back-to-exams");
+            if (bkBtn) bkBtn.onclick = function () {
+              if (_exam) _exam.exited = true;
+              closeExamOverlay();
+              navigate(ctx, isPhase1(ctx) ? "#/exams?subtest=writing" : "#/exams");
+            };
+            return;
+          }
           if (fromTimer) {
             renderRunnerError("Time Expired — Empty Draft", "The writing timer reached 00:00 with no letter written. Return to Exam Center to start fresh.", ctx);
           } else {
             var ab = document.getElementById("wr-inline-alert");
-            if (ab) ab.innerHTML = '<div class="alert alert-amber small">Write your referral letter before submitting for strict grading.</div>';
+            if (ab) ab.innerHTML = '<div class="alert alert-amber small">Write your referral letter (or upload your handwritten photo &amp; run OCR) before submitting for strict grading.</div>';
           }
           return;
         }
@@ -2302,12 +3112,20 @@
         }).then(function (merged) {
           completeExamSubmission(merged, spec.label, "writing", session.mode, ctx);
         }).catch(function (err) {
+          if (err && (err.handledPaywall || err.handledAuthPrompt || err.handledDeviceLimit)) {
+            draft = text;
+            renderWriting();
+            return;
+          }
           renderRunnerError("Writing Grading Failed", (err && err.message) || "Please retry.", ctx, function () { submitWriting(false); });
         });
       };
 
       var uBtn = document.getElementById("wr-unlock-now");
       if (uBtn) uBtn.onclick = unlockWriting;
+
+      var enterOcrBtn = document.getElementById("wr-enter-ocr-btn");
+      if (enterOcrBtn) enterOcrBtn.onclick = enterOcrUploadPhase;
 
       var sBtn = document.getElementById("wr-submit-btn");
       if (sBtn) {
@@ -2347,6 +3165,7 @@
         },
         function () {
           if (isLockedPhase) unlockWriting();
+          else if (isPaperMode && !isOcrUpload) enterOcrUploadPhase();
           else submitWriting(true);
         }
       );
@@ -2355,7 +3174,7 @@
         startSilentAutoSave(function () {
           return api(ctx, "/api/v1/exams/" + session.id + "/checkpoint", {
             method: "POST",
-            body: { nextPhase: "writing_active", draft: draft }
+            body: { nextPhase: currentPhase, draft: draft }
           });
         });
       }
@@ -2382,6 +3201,11 @@
     var consultTimeExpired = false;
     var turnPromptedAt = performance.now();
     var pendingRpTransition = null;
+    var pendingTurnRetry = null;
+    var turnInFlight = false;
+    var stoppingRec = false;
+    var activeSendTurn = null;
+    var recEpoch = 0;
 
     var getPhaseSpec = function () {
       var pid = inPrep ? ("rp" + (rpIdx + 1) + "_prep") : ("rp" + (rpIdx + 1) + "_live");
@@ -2426,8 +3250,117 @@
       } catch (_e) {}
     }
 
+    var getIdleHfLabel = function () {
+      if (pendingTurnRetry) return "Turn saved — tap Retry";
+      return handsFreeMode ? "Hands-Free Ready" : "Manual Turn Mode";
+    };
+
+    var resetSpeakingMicUi = function () {
+      var micBtnEl = document.getElementById("sp-mic-btn");
+      var micLblEl = document.getElementById("sp-mic-label");
+      var liveStripEl = document.getElementById("sp-live-strip");
+      var silenceBarEl = document.getElementById("sp-silence-bar");
+      if (micBtnEl) {
+        micBtnEl.classList.remove("recording");
+        micBtnEl.setAttribute("aria-pressed", "false");
+      }
+      if (micLblEl) micLblEl.textContent = "Tap to Speak";
+      if (liveStripEl) liveStripEl.classList.add("hidden");
+      if (silenceBarEl) silenceBarEl.classList.add("hidden");
+    };
+
+    var isAudioEngineStopping = function () {
+      if (!eng || typeof eng.getRecordingState !== "function") return false;
+      try {
+        var rs = eng.getRecordingState();
+        return Boolean(rs && rs.status === "stopping");
+      } catch (_e) {
+        return false;
+      }
+    };
+
+    var cancelActiveSpeakingRecording = function () {
+      recEpoch += 1;
+      stoppingRec = false;
+      if (eng && eng.isRecording && eng.isRecording()) {
+        try { eng.cancelRecording(); } catch (_e) {}
+      }
+      resetSpeakingMicUi();
+      syncTurnControlsDisabled();
+    };
+
+    var syncTurnControlsDisabled = function () {
+      var micBtnEl = document.getElementById("sp-mic-btn");
+      var sendBtnEl = document.getElementById("sp-send-btn");
+      var inputEl = document.getElementById("sp-reply-input");
+      var retryBtnEl = document.getElementById("sp-retry-turn-btn");
+      var discardBtnEl = document.getElementById("sp-discard-retry-btn");
+      if (micBtnEl) micBtnEl.disabled = Boolean(turnInFlight || stoppingRec);
+      if (sendBtnEl) sendBtnEl.disabled = Boolean(turnInFlight);
+      if (inputEl) inputEl.disabled = Boolean(turnInFlight);
+      if (retryBtnEl) retryBtnEl.disabled = Boolean(turnInFlight);
+      if (discardBtnEl) discardBtnEl.disabled = Boolean(turnInFlight);
+    };
+
+    var renderSpeakingRetryBanner = function () {
+      var host = document.getElementById("sp-retry-host");
+      if (!host) return;
+      if (!pendingTurnRetry) {
+        host.innerHTML = "";
+        return;
+      }
+      var isAudio = Boolean(pendingTurnRetry.isAudio);
+      var msgText = isAudio
+        ? "Connection issue — your recorded voice turn is saved and was NOT counted. Tap Retry to send without re-recording."
+        : "Connection issue — your response is saved and was NOT counted. Tap Retry to send again.";
+      var discardLabel = isAudio ? "Discard & Re-Record" : "Dismiss";
+      host.innerHTML =
+        '<div id="sp-turn-retry-banner" class="sp-turn-retry-banner" role="alert">' +
+          '<div class="sp-turn-retry-copy"><strong>Turn not sent yet:</strong> ' + esc(msgText) + '</div>' +
+          '<div class="sp-turn-retry-actions">' +
+            '<button type="button" class="btn btn-amber btn-sm" id="sp-retry-turn-btn"' + (turnInFlight ? " disabled" : "") + '>Retry This Turn</button>' +
+            '<button type="button" class="btn btn-outline btn-sm" id="sp-discard-retry-btn"' + (turnInFlight ? " disabled" : "") + '>' + esc(discardLabel) + '</button>' +
+          '</div>' +
+        '</div>';
+
+      var retryBtn = document.getElementById("sp-retry-turn-btn");
+      if (retryBtn) {
+        retryBtn.onclick = function () {
+          if (turnInFlight || !pendingTurnRetry || !activeSendTurn) return;
+          cancelActiveSpeakingRecording();
+          var saved = pendingTurnRetry;
+          var nextExtra = Object.assign({}, saved.extraBody || {});
+          var nextOptimistic = saved.optimisticText || "";
+          if (!saved.isAudio) {
+            var inp = document.getElementById("sp-reply-input");
+            if (inp) {
+              var edited = inp.value.trim();
+              if (edited) {
+                nextExtra.message = edited;
+                nextOptimistic = edited;
+              }
+              inp.value = "";
+            }
+          }
+          activeSendTurn(nextExtra, nextOptimistic);
+        };
+      }
+
+      var discardBtn = document.getElementById("sp-discard-retry-btn");
+      if (discardBtn) {
+        discardBtn.onclick = function () {
+          if (turnInFlight) return;
+          pendingTurnRetry = null;
+          renderSpeakingRetryBanner();
+          if (!(eng && eng.isRecording && eng.isRecording())) {
+            setHfState(getIdleHfLabel(), false);
+          }
+        };
+      }
+    };
+
     var beginRecordingTurn = function (sendFn) {
-      if (!eng || _exam.exited || _exam.submitted) return;
+      if (turnInFlight || stoppingRec || isAudioEngineStopping() || inPrep || pendingRpTransition || !eng || !_exam || _exam.exited || _exam.submitted) return;
       var micBtn = document.getElementById("sp-mic-btn");
       var micLbl = document.getElementById("sp-mic-label");
       var micSub = document.getElementById("sp-mic-status");
@@ -2438,13 +3371,20 @@
       var vuBars = liveStrip ? liveStrip.querySelectorAll(".vu-bar") : [];
 
       if (eng.isRecording && eng.isRecording()) {
+        var stopEpoch = recEpoch;
+        stoppingRec = true;
+        if (micBtn) micBtn.disabled = true;
+        if (micLbl) micLbl.textContent = "Processing…";
         eng.stopRecording("manual").then(function (rec) {
-          if (micBtn) micBtn.classList.remove("recording");
-          if (micLbl) micLbl.textContent = "Tap to Speak";
-          if (liveStrip) liveStrip.classList.add("hidden");
-          if (silenceBar) silenceBar.classList.add("hidden");
-          setHfState(handsFreeMode ? "Hands-Free Ready" : "Manual Turn Mode", false);
+          if (stopEpoch !== recEpoch) return;
+          stoppingRec = false;
+          resetSpeakingMicUi();
+          syncTurnControlsDisabled();
+          setHfState(getIdleHfLabel(), false);
           if (rec && rec.base64 && !rec.tooShort) {
+            if (turnInFlight || inPrep || pendingRpTransition || !_exam || _exam.exited || _exam.submitted) return;
+            pendingTurnRetry = null;
+            renderSpeakingRetryBanner();
             sendFn({
               audioBase64: rec.base64,
               mime: rec.mimeType,
@@ -2454,12 +3394,23 @@
           } else if (rec && rec.tooShort) {
             showToast(ctx, "Recording was too short — tap mic and speak your full clinical turn.", "info");
           }
+        }).catch(function () {
+          if (stopEpoch !== recEpoch) return;
+          stoppingRec = false;
+          resetSpeakingMicUi();
+          syncTurnControlsDisabled();
         });
         return;
       }
 
+      var myEpoch = ++recEpoch;
       if (micLbl) micLbl.textContent = "Preparing mic…";
       eng.prepareForMicrophone().then(function () {
+        if (myEpoch !== recEpoch) return;
+        if (turnInFlight || stoppingRec || isAudioEngineStopping() || inPrep || pendingRpTransition || !_exam || _exam.exited || _exam.submitted) {
+          resetSpeakingMicUi();
+          return;
+        }
         return eng.startRecording({
           playBeepFirst: false,
           maxDurationSec: 90,
@@ -2468,6 +3419,14 @@
           autoStopInitialSilence: handsFreeMode,
           silenceWarningMs: 1600,
           onStart: function () {
+            if (myEpoch !== recEpoch) return;
+            if (turnInFlight || stoppingRec || inPrep || pendingRpTransition || !_exam || _exam.exited || _exam.submitted) {
+              if (eng && eng.isRecording && eng.isRecording()) {
+                try { eng.cancelRecording(); } catch (_e) {}
+              }
+              resetSpeakingMicUi();
+              return;
+            }
             if (micBtn) {
               micBtn.classList.add("recording");
               micBtn.setAttribute("aria-pressed", "true");
@@ -2478,6 +3437,7 @@
             setHfState("Listening to you…", true);
           },
           onLevel: function (lvl) {
+            if (myEpoch !== recEpoch) return;
             var pxBase = 5 + Math.round((lvl || 0) * 16);
             vuBars.forEach(function (bar, i) {
               var mod = ((i % 3) - 1) * 2;
@@ -2485,10 +3445,11 @@
             });
           },
           onTick: function (elapsedSec) {
+            if (myEpoch !== recEpoch) return;
             if (timerEl) timerEl.textContent = formatAudioTime(elapsedSec);
           },
           onSilenceWarning: function (silMs, remMs) {
-            if (!handsFreeMode || !silenceBar) return;
+            if (myEpoch !== recEpoch || !handsFreeMode || !silenceBar) return;
             silenceBar.classList.remove("hidden");
             if (silenceFill) {
               var pct = Math.max(5, Math.min(100, Math.round((silMs / Math.max(1, silMs + remMs)) * 100)));
@@ -2496,18 +3457,17 @@
             }
           },
           onSilenceCleared: function () {
+            if (myEpoch !== recEpoch) return;
             if (silenceBar) silenceBar.classList.add("hidden");
           },
           onAutoStop: function (rec) {
-            if (micBtn) {
-              micBtn.classList.remove("recording");
-              micBtn.setAttribute("aria-pressed", "false");
-            }
-            if (micLbl) micLbl.textContent = "Tap to Speak";
-            if (liveStrip) liveStrip.classList.add("hidden");
-            if (silenceBar) silenceBar.classList.add("hidden");
-            setHfState(handsFreeMode ? "Hands-Free Ready" : "Manual Turn Mode", false);
+            if (myEpoch !== recEpoch) return;
+            resetSpeakingMicUi();
+            setHfState(getIdleHfLabel(), false);
             if (rec && rec.base64 && !rec.tooShort) {
+              if (turnInFlight || inPrep || pendingRpTransition || !_exam || _exam.exited || _exam.submitted) return;
+              pendingTurnRetry = null;
+              renderSpeakingRetryBanner();
               sendFn({
                 audioBase64: rec.base64,
                 mime: rec.mimeType,
@@ -2520,10 +3480,10 @@
           }
         });
       }).catch(function (err) {
-        if (micBtn) micBtn.classList.remove("recording");
-        if (micLbl) micLbl.textContent = "Tap to Speak";
+        if (myEpoch !== recEpoch) return;
+        resetSpeakingMicUi();
         if (micSub) micSub.textContent = (err && err.message) || "Mic unavailable — type response below";
-        setHfState("Mic unavailable — type below", false);
+        setHfState(pendingTurnRetry ? "Turn saved — tap Retry" : "Mic unavailable — type below", false);
         var recHost = document.getElementById("sp-mic-recovery");
         if (recHost) {
           recHost.innerHTML = '<div class="alert alert-amber small">Microphone access blocked or unavailable. Allow mic permission in browser settings or type your clinical response below.</div>';
@@ -2542,6 +3502,7 @@
       var accent = getActiveAccent(ctx);
       var playOpts = {
         clipId: clipIdOrNull || undefined,
+        url: (patientAudioObj && (patientAudioObj.audioUrl || patientAudioObj.url)) || undefined,
         audioBase64: (patientAudioObj && patientAudioObj.audioBase64) || undefined,
         text: text,
         accent: accent,
@@ -2554,15 +3515,15 @@
         onEnd: function () {
           if (eqEl) eqEl.classList.remove("playing");
           turnPromptedAt = performance.now();
-          if (handsFreeMode && !inPrep && !pendingRpTransition) {
+          if (handsFreeMode && !inPrep && !pendingRpTransition && !pendingTurnRetry && !turnInFlight) {
             setHfState("Hands-Free: Opening mic…", true);
             _autoListenTimer = setTimeout(function () {
-              if (handsFreeMode && !inPrep && !_exam.exited && !_exam.submitted && eng && !(eng.isRecording && eng.isRecording())) {
+              if (handsFreeMode && !inPrep && !pendingRpTransition && !pendingTurnRetry && !turnInFlight && _exam && !_exam.exited && !_exam.submitted && eng && !(eng.isRecording && eng.isRecording())) {
                 if (onStartedOrEnded) onStartedOrEnded(true);
               }
             }, 350);
           } else {
-            setHfState(handsFreeMode ? "Hands-Free Ready" : "Manual Turn Mode", false);
+            setHfState(pendingTurnRetry ? "Turn saved — tap Retry" : (handsFreeMode ? "Hands-Free Ready" : "Manual Turn Mode"), false);
           }
         },
         onBlocked: function () {
@@ -2573,7 +3534,7 @@
         onError: function () {
           if (eqEl) eqEl.classList.remove("playing");
           turnPromptedAt = performance.now();
-          setHfState(handsFreeMode ? "Hands-Free Ready" : "Manual Turn Mode", false);
+          setHfState(getIdleHfLabel(), false);
         }
       };
       eng.playPassage(playOpts);
@@ -2648,7 +3609,7 @@
             '</button>' +
           '</div>' +
           '<div class="handsfree-stage' + (handsFreeMode ? " active" : "") + '" id="sp-handsfree-stage">' +
-            '<div class="handsfree-pill"><span class="hf-dot handsfree-pulse-dot" aria-hidden="true"></span><span id="sp-hf-state">' + (handsFreeMode ? "Hands-Free Ready" : "Manual Turn Mode") + '</span></div>' +
+            '<div class="handsfree-pill"><span class="hf-dot handsfree-pulse-dot" aria-hidden="true"></span><span id="sp-hf-state">' + esc(getIdleHfLabel()) + '</span></div>' +
             '<button type="button" class="btn ' + (handsFreeMode ? "btn-primary" : "btn-outline") + ' btn-sm" id="sp-handsfree-toggle" aria-pressed="' + handsFreeMode + '">Hands-Free: ' + (handsFreeMode ? "On" : "Off") + '</button>' +
           '</div>' +
           '<div id="sp-timeout-banner">' + (consultTimeExpired ? '<div class="alert alert-amber small"><strong>Consultation Clock Reached 00:00:</strong> Wrap up with your concise closing summary now.</div>' : "") + '</div>' +
@@ -2678,6 +3639,7 @@
               '<div class="small" style="font-weight:700;color:#b45309;">Auto-sending on silence…</div>' +
               '<div style="height:5px;background:#fde68a;border-radius:999px;overflow:hidden;margin-top:4px;"><div id="sp-silence-fill" style="height:100%;width:10%;background:#ea580c;"></div></div>' +
             '</div>' +
+            '<div id="sp-retry-host"></div>' +
             '<div id="sp-mic-recovery"></div>' +
             '<textarea id="sp-reply-input" class="input-area" rows="2" style="min-height:64px;" placeholder="Or type your empathetic response (Ctrl/Cmd+Enter to send)…"></textarea>' +
             '<div class="row-between">' +
@@ -2757,7 +3719,10 @@
           btn.textContent = "Saving…";
         }
         clearExamTimers();
+        cancelActiveSpeakingRecording();
         stopExamAudioAndMic();
+        pendingTurnRetry = null;
+        renderSpeakingRetryBanner();
         persistLocal();
         api(ctx, "/api/v1/exams/" + session.id + "/checkpoint", {
           method: "POST",
@@ -2781,15 +3746,17 @@
       if (pBtn) pBtn.onclick = saveAndPause;
 
       var sendTurn = function (extraBody, optimisticText) {
+        if (turnInFlight || inPrep || pendingRpTransition || !_exam || _exam.exited || _exam.submitted) return;
         if (_autoListenTimer) { clearTimeout(_autoListenTimer); _autoListenTimer = null; }
+        cancelActiveSpeakingRecording();
+        turnInFlight = true;
         var sendBtn = document.getElementById("sp-send-btn");
         var inputEl = document.getElementById("sp-reply-input");
         var chat = document.getElementById("sp-chat");
+        syncTurnControlsDisabled();
         if (sendBtn) {
-          sendBtn.disabled = true;
           sendBtn.innerHTML = '<span class="spinner"></span><span>Listening…</span>';
         }
-        if (inputEl) inputEl.disabled = true;
         setHfState("Patient responding…", false);
 
         var optBubble = null;
@@ -2807,13 +3774,19 @@
           chat.scrollTop = chat.scrollHeight;
         }
 
-        var body = Object.assign({
+        var payloadBody = Object.assign({
           latencyMs: Math.round(performance.now() - turnPromptedAt),
-          evidenceId: makeEvidenceId(ctx, "sp_turn")
+          evidenceId: (extraBody && extraBody.evidenceId) || makeEvidenceId(ctx, "sp_turn")
         }, extraBody || {});
 
-        api(ctx, "/api/v1/exams/" + session.id + "/speaking-turn", { method: "POST", body: body })
+        api(ctx, "/api/v1/exams/" + session.id + "/speaking-turn", { method: "POST", body: payloadBody })
           .then(function (res) {
+            if (!_exam || _exam.exited) {
+              turnInFlight = false;
+              return;
+            }
+            pendingTurnRetry = null;
+            renderSpeakingRetryBanner();
             turns[rpIdx] = res.turn;
             histories[rpIdx].push({ speaker: "nurse", text: res.nurseTranscript, recordingId: res.recordingId || undefined });
             histories[rpIdx].push({ speaker: "patient", text: res.patientReply });
@@ -2824,10 +3797,13 @@
               return api(ctx, "/api/v1/exams/" + session.id + "/report").then(function (full) {
                 return Object.assign({}, res.examReport, full);
               }).catch(function () { return res.examReport; }).then(function (finalReport) {
+                turnInFlight = false;
+                if (!_exam || _exam.exited) return;
                 completeExamSubmission(finalReport, spec.label, "speaking", session.mode, ctx);
               });
             }
 
+            turnInFlight = false;
             if (res.roleplayDone && res.nextCard) {
               pendingRpTransition = res.roleplayReport || {
                 roleplayIndex: rpIdx,
@@ -2850,17 +3826,39 @@
             });
           })
           .catch(function (err) {
+            turnInFlight = false;
             if (optBubble) optBubble.remove();
             if (typingBubble) typingBubble.remove();
-            if (inputEl) inputEl.disabled = false;
+            if (!_exam || _exam.exited) return;
+            syncTurnControlsDisabled();
             if (sendBtn) {
-              sendBtn.disabled = false;
               sendBtn.textContent = "Send Turn (" + (turns[rpIdx] + 1) + "/" + maxTurns + ")";
             }
-            setHfState("Connection issue — retry", false);
-            showToast(ctx, (err && err.message) || "Could not send turn.", "error");
+            if (isRetryableVoiceError(err)) {
+              pendingTurnRetry = {
+                extraBody: payloadBody,
+                optimisticText: optimisticText || "",
+                isAudio: Boolean(payloadBody.audioBase64),
+                errorMessage: (err && err.message) || "Connection issue — turn not counted."
+              };
+              if (!pendingTurnRetry.isAudio && payloadBody.message && inputEl && !inputEl.value.trim()) {
+                inputEl.value = payloadBody.message;
+              }
+              renderSpeakingRetryBanner();
+              setHfState("Turn saved — tap Retry", false);
+            } else {
+              pendingTurnRetry = null;
+              renderSpeakingRetryBanner();
+              setHfState(err && (err.handledPaywall || err.handledAuthPrompt) ? "Paused" : "Turn could not be sent", false);
+            }
+            if (!(err && (err.handledPaywall || err.handledAuthPrompt || err.handledDeviceLimit))) {
+              showToast(ctx, (err && err.message) || "Could not send turn.", "error");
+            }
           });
       };
+      activeSendTurn = sendTurn;
+      renderSpeakingRetryBanner();
+      syncTurnControlsDisabled();
 
       var enterLive = function () {
         clearExamTimers();
@@ -2891,6 +3889,7 @@
       if (rp2Btn) {
         rp2Btn.onclick = function () {
           pendingRpTransition = null;
+          pendingTurnRetry = null;
           renderSpeaking();
         };
       }
@@ -2919,7 +3918,7 @@
           hfBtn.textContent = "Hands-Free: " + (handsFreeMode ? "On" : "Off");
           hfBtn.setAttribute("aria-pressed", String(handsFreeMode));
           hfBtn.className = "btn " + (handsFreeMode ? "btn-primary" : "btn-outline") + " btn-sm";
-          setHfState(handsFreeMode ? "Hands-Free On · Auto-listens after patient" : "Manual Turn Mode", false);
+          setHfState(pendingTurnRetry ? "Turn saved — tap Retry" : (handsFreeMode ? "Hands-Free On · Auto-listens after patient" : "Manual Turn Mode"), false);
           if (!handsFreeMode && _autoListenTimer) {
             clearTimeout(_autoListenTimer);
             _autoListenTimer = null;
@@ -2928,9 +3927,13 @@
       }
 
       var sendTyped = function () {
+        if (turnInFlight) return;
         var inp = document.getElementById("sp-reply-input");
         var msg = inp ? inp.value.trim() : "";
         if (!msg) return;
+        cancelActiveSpeakingRecording();
+        pendingTurnRetry = null;
+        renderSpeakingRetryBanner();
         inp.value = "";
         sendTurn({ message: msg }, msg);
       };
@@ -2952,13 +3955,8 @@
       var cancelRecBtn = document.getElementById("sp-rec-cancel");
       if (cancelRecBtn) {
         cancelRecBtn.onclick = function () {
-          if (eng) eng.cancelRecording();
-          if (micBtn) micBtn.classList.remove("recording");
-          var lbl = document.getElementById("sp-mic-label");
-          if (lbl) lbl.textContent = "Tap to Speak";
-          var liveStrip = document.getElementById("sp-live-strip");
-          if (liveStrip) liveStrip.classList.add("hidden");
-          setHfState(handsFreeMode ? "Hands-Free Ready" : "Manual Turn Mode", false);
+          cancelActiveSpeakingRecording();
+          setHfState(getIdleHfLabel(), false);
         };
       }
 
@@ -3001,27 +3999,49 @@
   function renderCompletedReportView(container, report, label, subtest, mode, ctx, onBack) {
     if (!container || !report) return;
     var st = subtest || report.subtest || "reading";
+    var phase1 = isPhase1(ctx);
     var passed = Boolean((report.bandMeta && report.bandMeta.passed) || (Number(report.scaledScore || 0) >= 350));
     var weakest = mapNodeOrCriterionToStudio(st, report);
     var cat = ctx && ctx.examCatalog;
     var examId = report.examId || report.attemptId;
+    var ptsNeeded = report.pointsToGradeB || Math.max(0, 350 - Number(report.scaledScore || 0));
+    var scoreSubline = passed
+      ? "Grade B Ready!"
+      : phase1
+        ? ptsNeeded + " points needed for Grade B (350)."
+        : ptsNeeded + " points needed for Grade B (350). Missed items queued in Mistake Clinic.";
+    var aiBandNote = (phase1 && (st === "writing" || st === "speaking"))
+      ? '<div class="small muted" style="margin-top:4px;">AI estimate range: <strong>' + Math.max(0, Number(report.scaledScore || 0) - 20) + "–" + Math.min(500, Number(report.scaledScore || 0) + 20) + '</strong> (±15–20 pts around official OET grading)</div>'
+      : "";
+
+    var actionsHtml = phase1
+      ? (st === "writing"
+          ? '<button type="button" class="btn btn-amber btn-sm" id="oet-rpt-revise">Revise &amp; Re-Grade</button>' +
+            '<button type="button" class="btn btn-primary btn-sm" id="oet-rpt-tutor-audit">Request Human Tutor Audit</button>'
+          : '') +
+        '<button type="button" class="btn btn-emerald btn-sm" id="oet-rpt-next-case">Try Next Case &rarr;</button>' +
+        '<button type="button" class="btn btn-outline btn-sm" id="oet-rpt-share">Share PNG</button>' +
+        (onBack ? '<button type="button" class="btn btn-ghost btn-sm" id="oet-rpt-back">&larr; Back</button>' : '')
+      : (st === "writing" ? '<button type="button" class="btn btn-amber btn-sm" id="oet-rpt-revise">Revise &amp; Re-Grade</button>' : '') +
+        '<button type="button" class="btn btn-primary btn-sm" id="oet-rpt-drill">Drill ' + esc(weakest.label) + ' &rarr;</button>' +
+        '<button type="button" class="btn btn-outline btn-sm" id="oet-rpt-clinic">Mistake Clinic</button>' +
+        '<button type="button" class="btn btn-outline btn-sm" id="oet-rpt-share">Share PNG</button>' +
+        (onBack ? '<button type="button" class="btn btn-ghost btn-sm" id="oet-rpt-back">&larr; Back</button>' : '');
 
     var headerHtml =
       '<div class="card">' +
-        '<div class="row-between" style="flex-wrap:wrap;gap:12px;margin-bottom:14px;">' +
+        '<div class="row-between" style="flex-wrap:wrap;gap:12px;margin-bottom:6px;">' +
           '<div>' +
             '<span class="chip ' + (passed ? "chip-emerald" : "chip-amber") + '">' + esc(label || capitalize(st)) + " · Band " + esc(report.band || "C+") + '</span>' +
             '<h2 style="margin:8px 0 4px;font-size:30px;font-family:var(--font-display);font-variant-numeric:tabular-nums;">' + esc(String(report.scaledScore || 0)) + ' / 500</h2>' +
-            '<div class="muted small">' + (passed ? "Grade B Ready!" : ((report.pointsToGradeB || Math.max(0, 350 - Number(report.scaledScore || 0))) + " points needed for Grade B (350). Missed items queued in Mistake Clinic.")) + '</div>' +
+            '<div class="muted small">' + esc(scoreSubline) + '</div>' +
+            aiBandNote +
           '</div>' +
           '<div class="row" style="flex-wrap:wrap;gap:8px;">' +
-            (st === "writing" ? '<button type="button" class="btn btn-amber btn-sm" id="oet-rpt-revise">Revise &amp; Re-Grade</button>' : '') +
-            '<button type="button" class="btn btn-primary btn-sm" id="oet-rpt-drill">Drill ' + esc(weakest.label) + ' &rarr;</button>' +
-            '<button type="button" class="btn btn-outline btn-sm" id="oet-rpt-clinic">Mistake Clinic</button>' +
-            '<button type="button" class="btn btn-outline btn-sm" id="oet-rpt-share">Share PNG</button>' +
-            (onBack ? '<button type="button" class="btn btn-ghost btn-sm" id="oet-rpt-back">&larr; Back</button>' : '') +
+            actionsHtml +
           '</div>' +
         '</div>' +
+        '<div id="oet-rpt-tutor-audit-status"></div>' +
       '</div>';
 
     var detailHtml = "";
@@ -3090,6 +4110,12 @@
               }).join("") +
             '</div>'
           : '') +
+        (report.caseNotes && report.caseNotes.modelGradeBLetter
+          ? '<div class="card" style="margin-bottom:14px;" id="oet-rpt-model-letter-card"><details><summary style="cursor:pointer;font-weight:800;font-family:var(--font-display);color:var(--teal,#0d736a);">Complete Grade B Model Letter (180–200 Body Words)</summary>' +
+              '<div class="small muted" style="margin-top:6px;">Unlocked after submission — study how every critical safety fact is prioritized cleanly with zero case-note distractors.</div>' +
+              '<div class="model-letter-box">' + esc(report.caseNotes.modelGradeBLetter) + '</div>' +
+            '</details></div>'
+          : '') +
         ((report.submittedLetter || report.sampleCPlusLetter)
           ? '<div class="card"><details><summary style="cursor:pointer;font-weight:800;font-family:var(--font-display);">View Submitted Letter' + (report.sampleCPlusLetter ? " vs. C+ Benchmark" : "") + '</summary>' +
               '<div class="diff-grid" style="margin-top:10px;">' +
@@ -3156,12 +4182,14 @@
 
     container.innerHTML = '<div class="oet-ep-root">' + headerHtml + detailHtml + '</div>';
 
-    var revBtn = document.getElementById("oet-rpt-revise");
+    var revBtn = container.querySelector("#oet-rpt-revise");
     if (revBtn) {
       revBtn.onclick = function () {
         _activeExamReport = null;
-        launchNewExam("writing", mode || report.mode || "quick", {
+        var reviseMode = (mode === "full" || report.mode === "full") ? "full" : "quick";
+        launchNewExam("writing", reviseMode, {
           caseId: report.caseId,
+          inputMode: report.inputMode || "typed",
           parentAttemptId: report.attemptId || report.examId,
           previousScore: report.scaledScore,
           initialDraft: report.submittedLetter || ""
@@ -3169,7 +4197,65 @@
       };
     }
 
-    var drillBtn = document.getElementById("oet-rpt-drill");
+    var tutorBtn = container.querySelector("#oet-rpt-tutor-audit");
+    if (tutorBtn) {
+      tutorBtn.onclick = function () {
+        if (ctx && ctx.isGuest) {
+          if (typeof ctx.openAuthModal === "function") {
+            ctx.openAuthModal({ tab: "signup", reason: "tutor_audit" });
+          } else {
+            navigate(ctx, "#/profile");
+          }
+          return;
+        }
+        var targetAttemptId = report.attemptId || report.examId;
+        if (!targetAttemptId) {
+          showToast(ctx, "Could not locate attempt ID for this letter.", "error");
+          return;
+        }
+        tutorBtn.disabled = true;
+        tutorBtn.textContent = "Requesting…";
+        api(ctx, "/api/v1/tutor-audits/request", {
+          method: "POST",
+          body: { attemptId: targetAttemptId }
+        }).then(function (res) {
+          tutorBtn.textContent = "Audit Requested ✓";
+          var statusHost = container.querySelector("#oet-rpt-tutor-audit-status");
+          if (statusHost) {
+            statusHost.innerHTML =
+              '<div class="alert alert-green" style="margin-top:10px;margin-bottom:0;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">' +
+                '<div class="small"><strong>Human Tutor Letter Audit Requested!</strong> An OET Nursing examiner will review this exact letter within 24–48 hours (' + esc(String(res.humanAuditsRemaining)) + ' audit credit' + (res.humanAuditsRemaining === 1 ? "" : "s") + ' left).</div>' +
+                (res.whatsappPrefillUrl ? '<a class="btn btn-whatsapp btn-sm" href="' + esc(res.whatsappPrefillUrl) + '" target="_blank" rel="noopener noreferrer">Confirm on WhatsApp</a>' : '') +
+              '</div>';
+          }
+          if (ctx && typeof ctx.refreshDashboard === "function") {
+            Promise.resolve(ctx.refreshDashboard()).catch(function () {});
+          }
+        }).catch(function (err) {
+          tutorBtn.disabled = false;
+          tutorBtn.textContent = "Request Human Tutor Audit";
+          if (err && (err.handledPaywall || err.handledAuthPrompt || err.handledDeviceLimit)) return;
+          var statusHost = container.querySelector("#oet-rpt-tutor-audit-status");
+          if (statusHost && err && err.status === 409) {
+            statusHost.innerHTML = '<div class="alert alert-amber small" style="margin-top:10px;margin-bottom:0;">' + esc(err.message || "Audit already requested or no credits remaining.") + '</div>';
+          } else {
+            showToast(ctx, (err && err.message) || "Could not request tutor audit.", "error");
+          }
+        });
+      };
+    }
+
+    var nextCaseBtn = container.querySelector("#oet-rpt-next-case");
+    if (nextCaseBtn) {
+      nextCaseBtn.onclick = function () {
+        _activeExamReport = null;
+        var nextHash = st === "writing" ? "#/exams?subtest=writing" : st === "speaking" ? "#/exams?subtest=speaking" : "#/exams?subtest=lr";
+        if (String(global.location.hash || "") === nextHash) renderExamCenter(ctx);
+        else navigate(ctx, nextHash);
+      };
+    }
+
+    var drillBtn = container.querySelector("#oet-rpt-drill");
     if (drillBtn) {
       drillBtn.onclick = function () {
         _activeExamReport = null;
@@ -3177,7 +4263,7 @@
       };
     }
 
-    var clinicBtn = document.getElementById("oet-rpt-clinic");
+    var clinicBtn = container.querySelector("#oet-rpt-clinic");
     if (clinicBtn) {
       clinicBtn.onclick = function () {
         _activeExamReport = null;
@@ -3186,14 +4272,14 @@
       };
     }
 
-    var shareBtn = document.getElementById("oet-rpt-share");
+    var shareBtn = container.querySelector("#oet-rpt-share");
     if (shareBtn) {
       shareBtn.onclick = function () {
         generateAndShareOetCardPng(ctx, report);
       };
     }
 
-    var backBtn = document.getElementById("oet-rpt-back");
+    var backBtn = container.querySelector("#oet-rpt-back");
     if (backBtn && onBack) backBtn.onclick = onBack;
 
     container.querySelectorAll("[data-play-rec]").forEach(function (btn) {
@@ -3259,9 +4345,61 @@
     if (!rootEl) return;
 
     var st = getState(ctx);
-    var hashTab = readProgressTabFromHash();
-    if (hashTab) st.progressTab = hashTab;
-    var tab = st.progressTab || "overview";
+    var phase1 = isPhase1(ctx);
+    var hashTab = (st.routeQuery && st.routeQuery.tab) || readProgressTabFromHash();
+    if (hashTab && ["overview", "retention", "history", "mistakes"].indexOf(hashTab) >= 0) {
+      st.progressTab = hashTab;
+    }
+    var tab = phase1 ? "history" : (st.progressTab || "overview");
+
+    if (phase1) {
+      rootEl.innerHTML =
+        '<div class="oet-ep-root">' +
+          '<div class="row-between" style="flex-wrap:wrap;gap:12px;">' +
+            '<div>' +
+              '<h1 class="page-title" style="margin:0;">Past Graded Letters &amp; Voice Recordings</h1>' +
+              '<p class="page-sub" style="margin:4px 0 0;">Review your 0–500 Nursing Writing reports, Grade B rewrite diffs, voice roleplay playback &amp; human tutor audits.</p>' +
+            '</div>' +
+            '<button type="button" class="btn btn-primary btn-sm" id="oet-prog-share-png">Share Readiness Card (PNG)</button>' +
+          '</div>' +
+          '<div id="oet-phase1-audits-slot"></div>' +
+          '<div id="oet-progress-tab-body"></div>' +
+        '</div>';
+
+      var p1Share = document.getElementById("oet-prog-share-png");
+      if (p1Share) p1Share.onclick = function () { generateAndShareOetCardPng(ctx, null); };
+
+      api(ctx, "/api/v1/tutor-audits", { skipPaywallModal: true })
+        .then(function (auData) {
+          var slot = document.getElementById("oet-phase1-audits-slot");
+          if (!slot) return;
+          var list = Array.isArray(auData && auData.audits) ? auData.audits : [];
+          if (!list.length) return;
+          slot.innerHTML =
+            '<div class="card">' +
+              '<div class="row-between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px;">' +
+                '<h2 class="section-title" style="margin:0;">Human OET Tutor Letter Audits (' + list.length + ')</h2>' +
+                '<span class="chip chip-teal tabular">' + esc(String(auData.humanAuditsRemaining != null ? auData.humanAuditsRemaining : 0)) + ' credits left</span>' +
+              '</div>' +
+              '<div class="stack-xs">' +
+                list.map(function (au) {
+                  var done = au.status === "delivered";
+                  return '<div class="audit-card">' +
+                    '<div class="row-between" style="flex-wrap:wrap;gap:6px;">' +
+                      '<strong class="small">' + esc(humanizePackOrAttemptTitle(au.caseId, "writing", ctx && ctx.examCatalog)) + '</strong>' +
+                      '<span class="chip ' + (done ? "chip-emerald" : "chip-amber") + '">' + (done ? "Delivered · " + esc(au.tutorScoreBand || "Reviewed") : "In Review (24–48h)") + '</span>' +
+                    '</div>' +
+                    (done && au.tutorNotes ? '<div class="small" style="white-space:pre-wrap;">' + esc(au.tutorNotes) + '</div>' : '<div class="muted small">Requested ' + esc(fmtShortDate(au.requestedAt)) + '</div>') +
+                  '</div>';
+                }).join("") +
+              '</div>' +
+            '</div>';
+        })
+        .catch(function () {});
+
+      renderHistoryTab(document.getElementById("oet-progress-tab-body"), ctx);
+      return;
+    }
 
     var dash = (ctx && ctx.dashboard) || {};
     var dueOpenCount = Number(dash.openMistakesCount != null ? dash.openMistakesCount : (Array.isArray(dash.mistakeQueue) ? dash.mistakeQueue.length : 0));
@@ -3292,10 +4430,18 @@
 
     rootEl.querySelectorAll("[data-prog-tab]").forEach(function (btn) {
       btn.onclick = function () {
-        st.progressTab = btn.getAttribute("data-prog-tab") || "overview";
-        renderProgress(ctx);
+        var nextTab = btn.getAttribute("data-prog-tab") || "overview";
+        if (nextTab !== "mistakes") {
+          cancelSprintVoiceWork();
+        }
+        st.progressTab = nextTab;
+        navigate(ctx, "#/progress?tab=" + encodeURIComponent(nextTab));
       };
     });
+
+    if (tab !== "mistakes") {
+      cancelSprintVoiceWork();
+    }
 
     var body = document.getElementById("oet-progress-tab-body");
     if (tab === "retention") renderRetentionTab(body, ctx);
@@ -3452,7 +4598,7 @@
               '<h2 class="section-title" style="margin:0;">4-Subtest Regulator Readiness (' + esc(String(cr.subtestsReadyCount || 0)) + '/4 Met)</h2>' +
               '<div class="small muted">' + esc(cr.verdict || "Complete drills or sprints to project your readiness date.") + '</div>' +
             '</div>' +
-            '<span class="chip chip-teal">' + esc(cr.sittingRule === "single_sitting" ? "Single Sitting Required" : "2-Sitting Clubbing (12m)") + " · " + (cr.acceptsOetAtHome ? "OET@Home OK" : "Test Centre Only") + '</span>' +
+            '<span class="chip chip-teal">' + esc(cr.sittingRule === "single_sitting" ? "Single Sitting Required" : "2-Sitting Clubbing (12m)") + " · " + esc(formatOetAtHome({ id: regRule.id || cr.regulatorId, acceptsOetAtHome: cr.acceptsOetAtHome })) + '</span>' +
           '</div>' +
           '<div class="grid-4" style="margin-bottom:12px;">' + readinessCardsHtml + '</div>' +
           '<div class="alert alert-blue small" style="margin-bottom:0;"><strong>Regulator Guidance:</strong> ' + esc(cr.clubbingAdvice || regRule.clubbingNote || "") + '</div>' +
@@ -3624,10 +4770,15 @@
           var title = humanizePackOrAttemptTitle(a.itemId, a.subtest, ctx && ctx.examCatalog);
           var passed = Boolean(a.passed || Number(a.scaledScore || 0) >= 350);
           var recs = Array.isArray(a.recordingIds) ? a.recordingIds : [];
+          var isPaperOcr = a.subtest === "writing" && a.inputMode === "handwritten_ocr";
+          var modeLabel = isPaperOcr
+            ? (a.mode === "practice" ? "Instant Paper" : "Paper OCR")
+            : (a.mode === "full" ? "Full Mock" : a.mode === "practice" ? "Practice" : "Quick Sprint");
+          var chipCls = isPaperOcr ? "chip-amber" : (a.mode === "full" ? "chip-violet" : "chip-teal");
           return '<div class="list-row">' +
             '<div style="min-width:220px;flex:1;">' +
               '<div class="row" style="gap:7px;flex-wrap:wrap;">' +
-                '<span class="chip ' + (a.mode === "full" ? "chip-violet" : "chip-teal") + '">' + esc(capitalize(a.subtest) + " · " + (a.mode === "full" ? "Full Mock" : "Quick Sprint")) + '</span>' +
+                '<span class="chip ' + chipCls + '">' + esc(capitalize(a.subtest) + " · " + modeLabel) + '</span>' +
                 '<strong class="small">' + esc(title) + '</strong>' +
               '</div>' +
               '<div class="muted small">' + esc(fmtShortDate(a.createdAt)) + " · " + esc(String(a.rawTotal)) + "/" + esc(String(a.fullMarks)) + " raw" + (recs.length ? " · " + recs.length + " saved voice clip(s)" : "") + '</div>' +
@@ -3724,8 +4875,12 @@
   }
 
   function renderMistakeClinicTab(container, ctx) {
-    if (!container) return;
     var st = getState(ctx);
+    if (isPhase1(ctx) || st.progressTab !== "mistakes" || (st.view && st.view !== "progress")) return;
+    if (!container || !container.isConnected) {
+      container = document.getElementById("oet-progress-tab-body");
+    }
+    if (!container || !container.isConnected) return;
     var d = (ctx && ctx.dashboard) || {};
 
     if (!_mistakesCache && !st._loadingMistakes) {
@@ -3734,7 +4889,10 @@
         .then(function (res) {
           _mistakesCache = res;
           st._loadingMistakes = false;
-          renderMistakeClinicTab(container, ctx);
+          if (!isPhase1(ctx) && st.progressTab === "mistakes" && (!st.view || st.view === "progress")) {
+            var liveBody = document.getElementById("oet-progress-tab-body");
+            if (liveBody && liveBody.isConnected) renderMistakeClinicTab(liveBody, ctx);
+          }
         })
         .catch(function () {
           st._loadingMistakes = false;
@@ -3786,14 +4944,33 @@
           return '<button type="button" class="choice-btn" data-sprint-choice="' + esc(o.key) + '"><strong>' + esc(o.key) + "</strong><span>" + esc(o.text) + "</span></button>";
         }).join("") + "</div>";
       } else if (mode === "spoken" && !_sprint.typeFallback) {
+        var hasVoiceRetry = Boolean(_sprint.pendingVoiceRetry && cur && _sprint.pendingVoiceRetry.mistakeId === cur.id && !_sprint.lastFeedback);
+        var voiceRetryDisabled = _sprint.transcribing || _sprint.recording || _sprint.stopping;
+        var voiceRetryHtml = hasVoiceRetry
+          ? '<div class="sp-turn-retry-banner" id="oet-sprint-voice-retry-banner" role="alert">' +
+              '<div class="sp-turn-retry-copy"><strong>Voice recording saved:</strong> ' + esc(_sprint.pendingVoiceRetry.errorMessage || "Connection issue — tap Retry to transcribe without re-recording.") + '</div>' +
+              '<div class="sp-turn-retry-actions">' +
+                '<button type="button" class="btn btn-amber btn-sm" id="oet-sprint-retry-voice"' + (voiceRetryDisabled ? " disabled" : "") + '>Retry Voice Transcription</button>' +
+                '<button type="button" class="btn btn-outline btn-sm" id="oet-sprint-discard-voice"' + (voiceRetryDisabled ? " disabled" : "") + '>Discard</button>' +
+              '</div>' +
+            '</div>'
+          : "";
+        var sprintMicStatus = _sprint.transcribing
+          ? "Transcribing your voice…"
+          : _sprint.stopping
+            ? "Finishing recording…"
+            : _sprint.recording
+              ? "Listening — tap mic to finish"
+              : "Tap mic &amp; speak the clinical phrasing clearly";
         inputHtml =
           '<div class="stack-xs">' +
             '<div class="row" style="gap:10px;">' +
-              '<button type="button" class="mic-orb' + (_sprint.recording ? " recording" : "") + '" id="oet-sprint-mic" aria-label="Speak repair answer">' +
+              '<button type="button" class="mic-orb' + (_sprint.recording ? " recording" : "") + '" id="oet-sprint-mic" aria-label="Speak repair answer"' + ((_sprint.transcribing || _sprint.stopping) ? " disabled" : "") + '>' +
                 '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>' +
               '</button>' +
-              '<div><div class="small" style="font-weight:700;">' + (_sprint.recording ? "Listening — tap mic to finish" : "Tap mic &amp; speak the clinical phrasing clearly") + '</div><div class="muted small">' + esc(rp.hint || "") + '</div></div>' +
+              '<div><div class="small" style="font-weight:700;">' + sprintMicStatus + '</div><div class="muted small">' + esc(rp.hint || "") + '</div></div>' +
             '</div>' +
+            voiceRetryHtml +
             '<button type="button" class="btn btn-ghost btn-sm" id="oet-sprint-type-toggle" style="align-self:flex-start;">Type instead</button>' +
           '</div>';
       } else {
@@ -3905,7 +5082,17 @@
       };
     });
 
+    var cancelSprintRecording = function () {
+      if (eng && eng.isRecording && eng.isRecording()) {
+        try { eng.cancelRecording(); } catch (_e) {}
+      }
+      _sprint.recording = false;
+      _sprint.stopping = false;
+    };
+
     var startSprint = function (items) {
+      cancelSprintRecording();
+      _sprint.runId += 1;
       _sprint.active = true;
       _sprint.celebrating = false;
       _sprint.queue = items.slice(0, 5);
@@ -3915,6 +5102,8 @@
       _sprint.certainty = 0.65;
       _sprint.itemShownAt = performance.now();
       _sprint.recording = false;
+      _sprint.transcribing = false;
+      _sprint.pendingVoiceRetry = null;
       _sprint.typeFallback = false;
       _sprint.spokenDraft = "";
       _sprint.lastFeedback = null;
@@ -3951,18 +5140,32 @@
       });
     };
 
-    var f5 = document.getElementById("oet-start-fix5");
+    var f5 = container.querySelector("#oet-start-fix5");
     if (f5) f5.onclick = function () { startSprint(sprintPool); };
 
     var doneBtn = document.getElementById("oet-sprint-done");
     if (doneBtn) doneBtn.onclick = function () { _sprint.celebrating = false; renderMistakeClinicTab(container, ctx); };
 
     var exitBtn = document.getElementById("oet-sprint-exit");
-    if (exitBtn) exitBtn.onclick = function () { _sprint.active = false; _sprint.lastFeedback = null; renderMistakeClinicTab(container, ctx); };
+    if (exitBtn) {
+      exitBtn.onclick = function () {
+        cancelSprintRecording();
+        _sprint.runId += 1;
+        _sprint.active = false;
+        _sprint.transcribing = false;
+        _sprint.pendingVoiceRetry = null;
+        _sprint.lastFeedback = null;
+        renderMistakeClinicTab(container, ctx);
+      };
+    }
 
     var nextBtn = document.getElementById("oet-sprint-next");
     if (nextBtn) {
       nextBtn.onclick = function () {
+        cancelSprintRecording();
+        _sprint.runId += 1;
+        _sprint.transcribing = false;
+        _sprint.pendingVoiceRetry = null;
         if (_sprint.index + 1 < _sprint.queue.length) {
           _sprint.index += 1;
           _sprint.itemShownAt = performance.now();
@@ -4010,53 +5213,169 @@
     }
 
     var typeToggle = document.getElementById("oet-sprint-type-toggle");
-    if (typeToggle) typeToggle.onclick = function () { _sprint.typeFallback = true; renderMistakeClinicTab(container, ctx); };
+    if (typeToggle) {
+      typeToggle.onclick = function () {
+        cancelSprintRecording();
+        _sprint.runId += 1;
+        _sprint.transcribing = false;
+        _sprint.pendingVoiceRetry = null;
+        _sprint.typeFallback = true;
+        renderMistakeClinicTab(container, ctx);
+      };
+    }
     var micToggle = document.getElementById("oet-sprint-mic-toggle");
-    if (micToggle) micToggle.onclick = function () { _sprint.typeFallback = false; renderMistakeClinicTab(container, ctx); };
+    if (micToggle) {
+      micToggle.onclick = function () {
+        _sprint.runId += 1;
+        _sprint.transcribing = false;
+        _sprint.pendingVoiceRetry = null;
+        _sprint.typeFallback = false;
+        renderMistakeClinicTab(container, ctx);
+      };
+    }
 
-    var finishSprintVoice = function (cur, rec) {
+    var transcribeSprintVoice = function (cur, audioBase64, mime) {
+      if (!cur || !audioBase64 || _sprint.transcribing) return;
+      var runId = _sprint.runId;
+      var mistakeId = cur.id;
+      var safeMime = mime || "audio/webm";
+      _sprint.transcribing = true;
+      renderMistakeClinicTab(container, ctx);
+
+      api(ctx, "/api/v1/speaking/transcribe", {
+        method: "POST",
+        body: { audioBase64: audioBase64, mime: safeMime }
+      }).then(function (tr) {
+        if (!_sprint.active || _sprint.runId !== runId || !(_sprint.queue[_sprint.index] && _sprint.queue[_sprint.index].id === mistakeId)) {
+          return;
+        }
+        _sprint.pendingVoiceRetry = null;
+        _sprint.transcribing = false;
+        var evalRes = evaluateClientRepair(cur, (tr && tr.transcript) || "", null);
+        submitSprintReview(cur, evalRes.passed, evalRes.message);
+      }).catch(function (err) {
+        if (!_sprint.active || _sprint.runId !== runId || !(_sprint.queue[_sprint.index] && _sprint.queue[_sprint.index].id === mistakeId)) {
+          return;
+        }
+        _sprint.transcribing = false;
+        if (isRetryableVoiceError(err)) {
+          _sprint.pendingVoiceRetry = {
+            mistakeId: mistakeId,
+            audioBase64: audioBase64,
+            mime: safeMime,
+            errorMessage: (err && err.message) || "Connection issue — tap Retry."
+          };
+          showToast(ctx, (err && err.message) || "Connection issue — tap Retry Voice Transcription.", "error");
+        } else {
+          _sprint.pendingVoiceRetry = null;
+          if (!(err && (err.handledPaywall || err.handledAuthPrompt || err.handledDeviceLimit))) {
+            showToast(ctx, (err && err.message) || "Voice transcription unavailable — please type or retry.", "error");
+          }
+        }
+      }).finally(function () {
+        if (_sprint.runId === runId) {
+          _sprint.transcribing = false;
+          if (_sprint.active && !_sprint.lastFeedback) {
+            renderMistakeClinicTab(container, ctx);
+          }
+        }
+      });
+    };
+
+    var finishSprintVoice = function (cur, rec, recRunId) {
+      if (_sprint.transcribing || (typeof recRunId === "number" && _sprint.runId !== recRunId)) return;
       _sprint.recording = false;
+      _sprint.stopping = false;
       if (rec && rec.base64 && !rec.tooShort) {
-        api(ctx, "/api/v1/speaking/transcribe", {
-          method: "POST",
-          body: { audioBase64: rec.base64, mime: rec.mimeType || "audio/webm" }
-        }).then(function (tr) {
-          var evalRes = evaluateClientRepair(cur, tr.transcript || "", null);
-          submitSprintReview(cur, evalRes.passed, evalRes.message);
-        }).catch(function () {
-          submitSprintReview(cur, true, "Voice response recorded. Target phrasing: \"" + cur.correction + "\"");
-        });
+        _sprint.pendingVoiceRetry = null;
+        transcribeSprintVoice(cur, rec.base64, rec.mimeType || "audio/webm");
       } else {
         if (rec && rec.tooShort) showToast(ctx, "Hold slightly longer or use Type instead.", "info");
         renderMistakeClinicTab(container, ctx);
       }
     };
 
+    var retryVoiceBtn = document.getElementById("oet-sprint-retry-voice");
+    if (retryVoiceBtn) {
+      retryVoiceBtn.onclick = function () {
+        if (_sprint.transcribing || _sprint.stopping) return;
+        cancelSprintRecording();
+        _sprint.runId += 1;
+        var cur = _sprint.queue[_sprint.index];
+        var saved = _sprint.pendingVoiceRetry;
+        if (!cur || !saved || saved.mistakeId !== cur.id) return;
+        transcribeSprintVoice(cur, saved.audioBase64, saved.mime);
+      };
+    }
+
+    var discardVoiceBtn = document.getElementById("oet-sprint-discard-voice");
+    if (discardVoiceBtn) {
+      discardVoiceBtn.onclick = function () {
+        if (_sprint.transcribing || _sprint.stopping) return;
+        cancelSprintRecording();
+        _sprint.runId += 1;
+        _sprint.pendingVoiceRetry = null;
+        renderMistakeClinicTab(container, ctx);
+      };
+    }
+
     var micBtn = document.getElementById("oet-sprint-mic");
     if (micBtn) {
       micBtn.onclick = function () {
+        var engStopping = Boolean(eng && typeof eng.getRecordingState === "function" && (function () {
+          try { var rs = eng.getRecordingState(); return rs && rs.status === "stopping"; } catch (_e) { return false; }
+        })());
+        if (_sprint.transcribing || _sprint.stopping || engStopping) return;
         var cur = _sprint.queue[_sprint.index];
         if (!cur || !eng) {
+          _sprint.runId += 1;
+          _sprint.pendingVoiceRetry = null;
           _sprint.typeFallback = true;
           renderMistakeClinicTab(container, ctx);
           return;
         }
-        if (eng.isRecording && eng.isRecording()) {
-          eng.stopRecording("manual").then(function (rec) { finishSprintVoice(cur, rec); });
+        if (_sprint.recording || (eng.isRecording && eng.isRecording())) {
+          var stopRunId = _sprint.runId;
+          _sprint.stopping = true;
+          _sprint.recording = false;
+          renderMistakeClinicTab(container, ctx);
+          eng.stopRecording("manual").then(function (rec) {
+            if (_sprint.runId === stopRunId) _sprint.stopping = false;
+            finishSprintVoice(cur, rec, stopRunId);
+          }).catch(function () {
+            if (_sprint.runId === stopRunId) {
+              _sprint.stopping = false;
+              renderMistakeClinicTab(container, ctx);
+            }
+          });
           return;
         }
+        var recRunId = ++_sprint.runId;
         _sprint.recording = true;
         renderMistakeClinicTab(container, ctx);
         eng.prepareForMicrophone().then(function () {
+          if (_sprint.runId !== recRunId || !_sprint.active || _sprint.transcribing || _sprint.stopping) {
+            if (_sprint.runId === recRunId) {
+              _sprint.recording = false;
+              renderMistakeClinicTab(container, ctx);
+            }
+            return;
+          }
           return eng.startRecording({
             playBeepFirst: false,
             maxDurationSec: 20,
             silenceAutoStopMs: 2800,
-            onAutoStop: function (rec) { finishSprintVoice(cur, rec); }
+            onAutoStop: function (rec) { finishSprintVoice(cur, rec, recRunId); }
           });
         }).catch(function () {
+          if (_sprint.runId !== recRunId) return;
           _sprint.recording = false;
-          _sprint.typeFallback = true;
+          _sprint.stopping = false;
+          if (!(_sprint.pendingVoiceRetry && cur && _sprint.pendingVoiceRetry.mistakeId === cur.id)) {
+            _sprint.typeFallback = true;
+          } else {
+            showToast(ctx, "Microphone unavailable — tap Retry Voice Transcription or Type instead.", "info");
+          }
           renderMistakeClinicTab(container, ctx);
         });
       };
@@ -4273,6 +5592,7 @@
     renderExamCenter: renderExamCenter,
     renderExamRunner: renderExamRunner,
     renderProgress: renderProgress,
-    hasUnsavedActiveExam: hasUnsavedActiveExam
+    hasUnsavedActiveExam: hasUnsavedActiveExam,
+    cancelSprintVoiceWork: cancelSprintVoiceWork
   };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -724,6 +724,10 @@
     }
     var method = (opts && opts.method) || "GET";
     var fetchOpts = { method: method, headers: {} };
+    var devId = (ctx && typeof ctx.getDeviceId === "function" && ctx.getDeviceId()) || (global.localStorage && global.localStorage.getItem("oet_device_id")) || "";
+    if (devId && !/\/api\/(?:v1\/)?(?:config|health|sample-proof)\b/i.test(path)) {
+      fetchOpts.headers["X-Oet-Device-Id"] = devId;
+    }
     if (method !== "GET" && opts && opts.body !== undefined) {
       fetchOpts.headers["Content-Type"] = "application/json";
       fetchOpts.body = JSON.stringify(opts.body);

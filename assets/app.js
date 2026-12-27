@@ -8,6 +8,9 @@
   "use strict";
 
   var APP_VERSION = "v2";
+  var DEVICE_ID_KEY = "oet_device_id";
+  var AFFILIATE_REF_KEY = "oet_affiliate_ref";
+  var WHATSAPP_CONCIERGE_NUMBER = "9779701338341";
   var AUTH_STORAGE_KEY = "syfour_oet_auth_session";
   var TOKEN_KEY = "syfour_oet_session_token";
   var LEARNER_STORAGE_KEY = "syfour_oet_learner_id";
@@ -28,7 +31,7 @@
 
   var VALID_VIEWS = ["home", "learn", "exams", "progress", "profile", "onboarding"];
   var VALID_ACCENTS = ["en-AU", "en-GB", "en-US"];
-  var VALID_PROGRESS_TABS = ["overview", "standings", "mistakes", "history"];
+  var VALID_PROGRESS_TABS = ["overview", "retention", "standings", "mistakes", "history"];
 
   var STUDIO_ALIASES = {
     "pronunciation": "pronunciation",
@@ -67,6 +70,8 @@
     "ahpra": { track: "bundle", profession: "nursing", targetRegulator: "au_ahpra", preferredAccent: "en-AU" },
     "uk-nmc": { track: "bundle", profession: "nursing", targetRegulator: "uk_nmc", preferredAccent: "en-GB" },
     "nmc": { track: "bundle", profession: "nursing", targetRegulator: "uk_nmc", preferredAccent: "en-GB" },
+    "ie-nmbi": { track: "bundle", profession: "nursing", targetRegulator: "ie_nmbi", preferredAccent: "en-GB" },
+    "ireland": { track: "bundle", profession: "nursing", targetRegulator: "ie_nmbi", preferredAccent: "en-GB" },
     "doctors-gmc": { track: "bundle", profession: "medicine", targetRegulator: "uk_gmc", preferredAccent: "en-GB" },
     "medicine-gmc": { track: "bundle", profession: "medicine", targetRegulator: "uk_gmc", preferredAccent: "en-GB" },
     "uk-gmc": { track: "bundle", profession: "medicine", targetRegulator: "uk_gmc", preferredAccent: "en-GB" },
@@ -119,6 +124,59 @@
       kicker: "Account Sync",
       title: "Sign in to connect Google",
       sub: "Sign in or verify your email first, then connect Google from Profile & Settings."
+    },
+    guest_ip_cap: {
+      kicker: "Free Trial Security Check",
+      title: "Sign in to continue your free OET practice",
+      sub: "This network reached the guest preview limit. Sign in free with Google or Email in 10 seconds to save your work and unlock full access."
+    },
+    tutor_audit: {
+      kicker: "Human Tutor Letter Audit",
+      title: "Sign in to request a Human Tutor Audit",
+      sub: "Sign in so we can attach this graded referral letter to your 90-Day Nursing Pass and deliver your examiner review."
+    }
+  };
+
+  var AUTH_REASON_COPY_PHASE1 = {
+    recordings: {
+      kicker: "Save Voice Roleplays",
+      title: "Keep your consultation recordings",
+      sub: "Sign in to keep your graded referral letters, patient voice roleplay recordings, and 0–500 scorecard across devices."
+    },
+    exam_date: {
+      kicker: "Save Study Schedule",
+      title: "Keep your exam date & regulator target",
+      sub: "Sign in so your destination Nursing regulator floors and exam date stay synced across devices."
+    },
+    targets: {
+      kicker: "Personalize & Save",
+      title: "Save your Nursing regulator pathway",
+      sub: "Create a free account in seconds so your target Nursing regulator floors and graded letters stay backed up."
+    },
+    practice_win: {
+      kicker: "Save Your Nursing Prep",
+      title: "Keep your graded letters & voice roleplays",
+      sub: "Sign in with Google or Email to back up your 0–500 Nursing Writing and Speaking reports across shifts and devices."
+    },
+    mock_report: {
+      kicker: "Scorecard Ready",
+      title: "Save your 0–500 OET report",
+      sub: "Keep your graded referral letters, Grade B rewrite diffs, and voice roleplay recordings across every device."
+    },
+    link_google: {
+      kicker: "Account Sync",
+      title: "Sign in to connect Google",
+      sub: "Sign in or verify your email first, then connect Google from Profile & Settings."
+    },
+    guest_ip_cap: {
+      kicker: "Free Trial Security Check",
+      title: "Sign in to continue your OET Nursing prep",
+      sub: "This shared network reached the guest preview limit. Sign in free with Google or Email in 10 seconds to keep your letters and continue."
+    },
+    tutor_audit: {
+      kicker: "Human Tutor Letter Audit",
+      title: "Sign in to request your Human Tutor Audit",
+      sub: "Sign in so our OET Nursing examiner can review this exact letter and deliver your line-by-line feedback."
     }
   };
 
@@ -152,6 +210,106 @@
       }
     } catch (_e) {}
     return "gst_" + (Math.random().toString(36).slice(2) + "0000000000").slice(0, 10);
+  }
+
+  function getOrMintDeviceId() {
+    var existing = readStorage(DEVICE_ID_KEY, "");
+    if (existing && /^[a-z0-9_-]{8,80}$/i.test(existing)) return existing;
+    var fresh = "";
+    try {
+      if (global.crypto && typeof global.crypto.randomUUID === "function") {
+        fresh = global.crypto.randomUUID();
+      }
+    } catch (_e) {}
+    if (!fresh) {
+      fresh = "dev_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 12);
+    }
+    writeStorage(DEVICE_ID_KEY, fresh);
+    return fresh;
+  }
+
+  function normalizeAffiliateCode(raw) {
+    if (raw == null) return null;
+    var up = String(raw).trim().toUpperCase();
+    if (!/^[A-Z0-9_-]{3,32}$/.test(up)) return null;
+    if (up.indexOf("SYF-") === 0) return null;
+    return up;
+  }
+
+  function getStoredAffiliateCode() {
+    return normalizeAffiliateCode(readStorage(AFFILIATE_REF_KEY, ""));
+  }
+
+  function stripStripeCheckoutParams() {
+    try {
+      if (!global.location || !global.history || !global.history.replaceState) return;
+      var url = new URL(global.location.href);
+      var changed = false;
+      if (url.searchParams.has("stripe_checkout")) {
+        url.searchParams.delete("stripe_checkout");
+        changed = true;
+      }
+      if (url.searchParams.has("stripe_ref")) {
+        url.searchParams.delete("stripe_ref");
+        changed = true;
+      }
+      var hash = url.hash || "";
+      var qIdx = hash.indexOf("?");
+      if (qIdx >= 0) {
+        var hashPath = hash.slice(0, qIdx);
+        var hp = new URLSearchParams(hash.slice(qIdx + 1));
+        var hashChanged = false;
+        if (hp.has("stripe_checkout")) {
+          hp.delete("stripe_checkout");
+          hashChanged = true;
+        }
+        if (hp.has("stripe_ref")) {
+          hp.delete("stripe_ref");
+          hashChanged = true;
+        }
+        if (hashChanged) {
+          var nextHq = hp.toString();
+          url.hash = nextHq ? hashPath + "?" + nextHq : hashPath;
+          changed = true;
+        }
+      }
+      if (changed) {
+        var nextQs = url.searchParams.toString();
+        var nextRel = url.pathname + (nextQs ? "?" + nextQs : "") + (url.hash || "");
+        global.history.replaceState(null, "", nextRel);
+      }
+    } catch (_e) {}
+  }
+
+  function hasV2ModeQueryParam() {
+    try {
+      var search = (global.location && global.location.search) || "";
+      if (search) {
+        var sp = new URLSearchParams(search.replace(/^\?/, ""));
+        var sm = String(sp.get("mode") || "").trim().toLowerCase();
+        if (sm === "v2" || sm === "v2_full") return true;
+      }
+      var hash = (global.location && global.location.hash) || "";
+      var qIdx = hash.indexOf("?");
+      if (qIdx >= 0) {
+        var hp = new URLSearchParams(hash.slice(qIdx + 1));
+        var hm = String(hp.get("mode") || "").trim().toLowerCase();
+        if (hm === "v2" || hm === "v2_full") return true;
+      }
+    } catch (_e) {}
+    return false;
+  }
+
+  function isPhase1Nursing() {
+    if (hasV2ModeQueryParam()) return false;
+    var uiMode = state && state.config && state.config.uiMode;
+    if (uiMode === "v2_full") return false;
+    return true;
+  }
+
+  function syncUiModeClass() {
+    if (typeof document === "undefined" || !document.body) return;
+    document.body.classList.toggle("ui-phase1-nursing", isPhase1Nursing());
   }
 
   function makeEvidenceId(prefix) {
@@ -236,13 +394,14 @@
   if (savedProf !== "nursing" && savedProf !== "medicine") savedProf = "nursing";
   var savedAcc = readStorage(ACCENT_KEY, "");
   if (VALID_ACCENTS.indexOf(savedAcc) < 0) {
-    savedAcc = savedReg === "uk_nmc" || savedReg === "uk_gmc" ? "en-GB" : savedReg === "us_nclex" ? "en-US" : "en-AU";
+    savedAcc = savedReg === "uk_nmc" || savedReg === "uk_gmc" || savedReg === "ie_nmbi" ? "en-GB" : savedReg === "us_nclex" ? "en-US" : "en-AU";
   }
 
   var state = {
     view: "home",
     studio: null,
     studioQuery: null,
+    routeQuery: {},
     activeLearnSession: null,
     examId: null,
     progressTab: "overview",
@@ -255,7 +414,13 @@
       audioCdnBase: AUDIO_CDN_BASE,
       legalDisclaimer: OET_LEGAL_DISCLAIMER,
       googleAuthEnabled: true,
-      emailOtpEnabled: true
+      emailOtpEnabled: true,
+      uiMode: hasV2ModeQueryParam() ? "v2_full" : "phase1_nursing",
+      launchBetaActive: true,
+      activePassPriceNpr: 3999,
+      stripeEnabled: false,
+      stripePriceUsd: 49,
+      stripeTopupPriceUsd: 9
     },
     dashboard: null,
     learnCatalog: null,
@@ -300,7 +465,7 @@
     var regAcc = d.regulatorRule && d.regulatorRule.defaultAccent;
     if (VALID_ACCENTS.indexOf(regAcc) >= 0) return regAcc;
     var reg = (stu && stu.targetRegulator) || state.targetRegulator || "au_ahpra";
-    if (reg === "uk_nmc" || reg === "uk_gmc") return "en-GB";
+    if (reg === "uk_nmc" || reg === "uk_gmc" || reg === "ie_nmbi") return "en-GB";
     if (reg === "us_nclex") return "en-US";
     return "en-AU";
   }
@@ -517,7 +682,11 @@
       apiBase: API_BASE,
       learnerId: LEARNER_ID,
       getAuthHeaders: function () {
-        return state.auth && state.auth.accessToken ? { Authorization: "Bearer " + state.auth.accessToken } : {};
+        var hdrs = { "X-Oet-Device-Id": getOrMintDeviceId() };
+        if (state.auth && state.auth.accessToken) {
+          hdrs.Authorization = "Bearer " + state.auth.accessToken;
+        }
+        return hdrs;
       }
     });
     if (typeof eng.loadManifest === "function") {
@@ -650,6 +819,7 @@
       Object.prototype.hasOwnProperty.call(arg, "body") ||
       arg.signal !== undefined ||
       arg.skipLearner !== undefined ||
+      arg.skipPaywallModal !== undefined ||
       arg.headers !== undefined
     );
   }
@@ -668,7 +838,7 @@
     var reqPath = String(path || "");
     var isLearnerScoped =
       reqPath.indexOf("/api/") !== -1 &&
-      !/\/api\/(?:v1\/)?(?:config|health|catalog|exams\/catalog|learn\/catalog|admin\/|auth\/(?:signup|verify-otp|resend-otp|refresh|login|register|logout))/i.test(
+      !/\/api\/(?:v1\/)?(?:config|health|sample-proof|catalog|exams\/catalog|learn\/catalog|admin\/|auth\/(?:signup|verify-otp|resend-otp|refresh|login|register|logout))/i.test(
         reqPath
       );
     if (!skipLearner && isLearnerScoped) {
@@ -680,12 +850,16 @@
     }
 
     var targetUrl = /^https?:\/\//i.test(reqPath) ? reqPath : API_BASE + reqPath;
-    var isPublicAuthCall = /\/api\/(?:v1\/)?(?:config|health|auth\/signup|auth\/verify-otp|auth\/resend-otp|auth\/refresh|auth\/login|auth\/register)/i.test(
+    var isPublicAuthCall = /\/api\/(?:v1\/)?(?:config|health|sample-proof|auth\/signup|auth\/verify-otp|auth\/resend-otp|auth\/refresh|auth\/login|auth\/register)/i.test(
       reqPath
     );
+    var isPublicNoDeviceHeader = /\/api\/(?:v1\/)?(?:config|health|sample-proof)(?:[/?#]|$)/i.test(reqPath);
 
     async function sendOnce(forceRefresh) {
       var headers = Object.assign({}, baseHeaders);
+      if (!isPublicNoDeviceHeader && !headers["X-Oet-Device-Id"] && !headers["x-oet-device-id"]) {
+        headers["X-Oet-Device-Id"] = getOrMintDeviceId();
+      }
       if (!headers.Authorization && !isPublicAuthCall && state.auth && state.auth.accessToken) {
         var fresh = await ensureFreshAuthToken(forceRefresh ? { forceRefresh: true } : undefined).catch(function () {
           return null;
@@ -747,7 +921,27 @@
 
       var err = new Error(data.message || data.error || "Request failed (" + res.status + ")");
       err.status = res.status;
+      err.code = (data && data.error) || null;
       err.data = data;
+
+      if (res.status === 402 && !(opts && opts.skipPaywallModal)) {
+        err.handledPaywall = true;
+        openPaywallModal({
+          reason: data.error || "paywall_required",
+          action: data.action || data.bucket || null,
+          message: data.message || "",
+          quotas: data.quotas || null,
+          planId: data.error === "pass_quota_exceeded" ? "oet-topup-pack" : "oet-mastery-90"
+        });
+      } else if (res.status === 429 && data.error === "guest_ip_cap_reached" && data.requireSignIn) {
+        err.handledAuthPrompt = true;
+        openAuthModal({ tab: "signup", reason: "guest_ip_cap" });
+      } else if (res.status === 403 && data.error === "device_limit_reached") {
+        err.handledDeviceLimit = true;
+        showToast("2-device limit reached for this account. Message WhatsApp +977 970-1338341 for a quick reset.", "err");
+        refreshDashboard().catch(function () {});
+      }
+
       throw err;
     }
     return data;
@@ -909,10 +1103,12 @@
     if (mobStreak) mobStreak.textContent = streak + "d";
     if (mobXp) mobXp.textContent = xpTotal + " XP";
 
+    var phase1Mode = isPhase1Nursing();
+    var effectiveRegId = phase1Mode && state.targetRegulator === "uk_gmc" ? "au_ahpra" : (state.targetRegulator || "au_ahpra");
     var regShort =
-      (d.regulatorRule && d.regulatorRule.label && d.regulatorRule.label.split("(")[0].trim()) ||
-      String(state.targetRegulator || "AHPRA").toUpperCase();
-    var profTitle = state.profession === "medicine" ? "Medicine" : "Nursing";
+      (d.regulatorRule && !(phase1Mode && d.regulatorRule.id === "uk_gmc") && d.regulatorRule.label && d.regulatorRule.label.split("(")[0].trim()) ||
+      String(effectiveRegId || "AHPRA").toUpperCase();
+    var profTitle = phase1Mode ? "Nursing" : (state.profession === "medicine" ? "Medicine" : "Nursing");
     var authedName = !state.isGuest && stu && stu.name ? stu.name : null;
     var displayName = authedName || (stu && stu.name && !/^guest/i.test(stu.name) ? stu.name : "Guest Clinician");
     var initials = authedName || (stu && stu.name && !/^guest/i.test(stu.name)) ? initialsOf(displayName) : "G";
@@ -1524,11 +1720,19 @@
             ? { reason: tabOrOpts, tab: "signup" }
             : {};
 
-    var copy = AUTH_REASON_COPY[o.reason] || {
-      kicker: "Save Clinical Progress",
-      title: "Back up your OET progress",
-      sub: "Sign in to merge your guest drills, saved voice roleplays, regulator target, and 0–500 forecast across devices."
-    };
+    var reasonMap = isPhase1Nursing() ? AUTH_REASON_COPY_PHASE1 : AUTH_REASON_COPY;
+    var defaultCopy = isPhase1Nursing()
+      ? {
+          kicker: "Save Nursing Progress",
+          title: "Back up your OET Nursing prep",
+          sub: "Sign in to merge your graded referral letters, voice roleplay recordings, and Nursing regulator targets across devices."
+        }
+      : {
+          kicker: "Save Clinical Progress",
+          title: "Back up your OET progress",
+          sub: "Sign in to merge your guest drills, saved voice roleplays, regulator target, and 0–500 forecast across devices."
+        };
+    var copy = reasonMap[o.reason] || defaultCopy;
     var kEl = document.getElementById("authModalKicker");
     var tEl = document.getElementById("authModalTitle");
     var sEl = document.getElementById("authModalSub");
@@ -1565,6 +1769,422 @@
     } catch (_e) {}
     openAuthModal({ tab: "signup", reason: reason || "practice_win", soft: true });
     return true;
+  }
+
+  // ---------- Concierge Checkout Modal (#paywallModal) ----------
+  var _paywallBound = false;
+  var _paywallReturnFocus = null;
+  var _paywallState = {
+    reason: "free_cap_reached",
+    action: null,
+    message: "",
+    planId: "oet-mastery-90",
+    checkoutTab: "nepal",
+    paymentRail: "fonepay",
+    contact: "",
+    intentResult: null,
+    submitting: false,
+    error: ""
+  };
+
+  function closePaywallModal() {
+    var modal = document.getElementById("paywallModal");
+    if (!modal || modal.classList.contains("hidden")) return;
+    modal.classList.add("hidden");
+    try {
+      if (_paywallReturnFocus && typeof _paywallReturnFocus.focus === "function") _paywallReturnFocus.focus();
+    } catch (_e) {}
+    _paywallReturnFocus = null;
+  }
+
+  function bindPaywallModal() {
+    var modal = document.getElementById("paywallModal");
+    if (!modal || _paywallBound) return;
+    _paywallBound = true;
+    document.getElementById("btnClosePaywallModal")?.addEventListener("click", closePaywallModal);
+    modal.addEventListener("click", function (ev) {
+      if (ev.target === modal) closePaywallModal();
+    });
+  }
+
+  function buildPaywallWhatsAppUrl(intent, planLabel, priceNpr, rail) {
+    var ref = (intent && intent.referenceCode) || "";
+    var text =
+      "Hi Syfour OET Team! I want to activate my " +
+      planLabel +
+      " (NPR " +
+      priceNpr +
+      "). Reference: " +
+      ref +
+      " | Method: " +
+      String(rail || "fonepay").toUpperCase() +
+      " | Learner ID: " +
+      LEARNER_ID +
+      ". Sending payment screenshot now.";
+    return "https://wa.me/" + WHATSAPP_CONCIERGE_NUMBER + "?text=" + encodeURIComponent(text);
+  }
+
+  function renderPaywallBody() {
+    var body = document.getElementById("paywallModalBody");
+    var kickerEl = document.getElementById("paywallModalKicker");
+    var titleEl = document.getElementById("paywallModalTitle");
+    var subEl = document.getElementById("paywallModalSub");
+    if (!body) return;
+
+    var cfg = state.config || {};
+    var launchBetaActive = cfg.launchBetaActive !== false;
+    var activePassPrice = Number(cfg.activePassPriceNpr || (launchBetaActive ? 3999 : 5999));
+    var stripeEnabled = Boolean(cfg.stripeEnabled);
+    var stripePriceUsd = Number(cfg.stripePriceUsd || 49);
+    var stripeTopupPriceUsd = Number(cfg.stripeTopupPriceUsd || 9);
+    var isTopup = _paywallState.planId === "oet-topup-pack" || _paywallState.reason === "pass_quota_exceeded";
+    var isFullMock = _paywallState.reason === "full_mock_requires_pass";
+    var guest = isGuestUser();
+    var planLabel = isTopup ? "OET Quota Top-Up Pack" : "90-Day OET Nursing Mastery Pass";
+    var displayPrice = isTopup ? 499 : activePassPrice;
+    var displayUsd = isTopup ? stripeTopupPriceUsd : stripePriceUsd;
+    var activeTab = stripeEnabled && _paywallState.checkoutTab === "stripe" ? "stripe" : "nepal";
+    var storedAffiliateCode = getStoredAffiliateCode();
+
+    if (kickerEl) {
+      kickerEl.textContent =
+        activeTab === "stripe"
+          ? isTopup
+            ? "Quota Top-Up Pack · $" + displayUsd + " USD"
+            : "International Card · $" + displayUsd + " USD"
+          : isTopup
+            ? "Quota Top-Up Pack · NPR 499"
+            : launchBetaActive
+              ? "Launch Beta NPR " + activePassPrice.toLocaleString("en-US")
+              : "Standard NPR " + activePassPrice.toLocaleString("en-US");
+    }
+    if (titleEl) {
+      titleEl.textContent = isTopup
+        ? "Add Extra Grading & Roleplay Credits"
+        : isFullMock
+          ? "Full 2-Roleplay Speaking Mock Requires a Pass"
+          : "Unlock Your 90-Day OET Nursing Mastery Pass";
+    }
+    if (subEl) {
+      subEl.textContent = _paywallState.message
+        ? _paywallState.message
+        : isTopup
+          ? "Extend your active 90-day pass quota immediately without changing your expiry date."
+          : "Prepare for less than 8% of the AUD 587 (~NPR 52,000) official exam retake fee.";
+    }
+
+    // Step 2: SYF-XXXXXX Confirmation + Lazy /assets/fonepay-qr.png + WhatsApp handoff
+    var intentObj = (_paywallState.intentResult && (_paywallState.intentResult.entitlement || _paywallState.intentResult)) || null;
+    if (intentObj && intentObj.referenceCode) {
+      var res = intentObj;
+      var refCode = String(res.referenceCode);
+      var railName = res.rail || res.paymentRail || _paywallState.paymentRail;
+      var waUrl = buildPaywallWhatsAppUrl(res, planLabel, res.amountNpr || displayPrice, railName);
+      var affStatus =
+        (_paywallState.intentResult && _paywallState.intentResult.affiliateStatus) ||
+        (res && res.affiliateStatus) ||
+        "";
+      var appliedAffCode =
+        (res && res.affiliateCode) ||
+        (_paywallState.intentResult && _paywallState.intentResult.affiliateCode) ||
+        "";
+      var step2AffHtml =
+        affStatus === "self_referral_blocked"
+          ? '<div class="paywall-affiliate-note small muted" id="paywallSelfReferralNote">Referral check: self-referral protection applied — referral commission was not credited on this order, while your pass activation continues normally.</div>'
+          : appliedAffCode
+            ? '<div class="paywall-affiliate-badge" id="paywallAffiliateBadge"><span class="chip chip-teal">Referral applied: ' + esc(appliedAffCode) + "</span></div>"
+            : "";
+
+      body.innerHTML =
+        '<div class="stack-sm">' +
+          '<div class="paywall-ref-box">' +
+            '<div class="small muted" style="font-weight:700;">Your Payment Reference Code</div>' +
+            '<div class="paywall-ref-code" id="paywallRefCodeText">' + esc(refCode) + "</div>" +
+            '<div class="row" style="gap:8px;flex-wrap:wrap;justify-content:center;">' +
+              '<button type="button" class="btn btn-outline btn-sm" id="btnPaywallCopyRef">Copy Code</button>' +
+              '<span class="chip chip-teal tabular">NPR ' + esc(String(res.amountNpr || displayPrice)) + " · " + esc(String(railName).toUpperCase()) + "</span>" +
+            "</div>" +
+            '<div id="paywallQrHost" style="margin-top:6px;"></div>' +
+          "</div>" +
+          step2AffHtml +
+          '<div class="alert alert-blue small" style="margin-bottom:0;">' +
+            "<strong>Next step (activates within 10–15 min):</strong> Put <code>" + esc(refCode) + "</code> in your Fonepay / eSewa / Khalti remarks and tap below to send your payment screenshot on WhatsApp." +
+          "</div>" +
+          '<a class="btn btn-whatsapp btn-full" href="' + esc(waUrl) + '" target="_blank" rel="noopener noreferrer" id="btnPaywallWhatsAppConfirm">Send Screenshot on WhatsApp (+977 970-1338341)</a>' +
+          '<button type="button" class="btn btn-ghost btn-sm btn-full" id="btnPaywallBackEdit">&larr; Change payment method</button>' +
+        "</div>";
+
+      // Lazily attach /assets/fonepay-qr.png ONLY on confirmation step, with clean onerror fallback
+      var qrHost = document.getElementById("paywallQrHost");
+      if (qrHost) {
+        var qrImg = document.createElement("img");
+        qrImg.className = "paywall-qr-img";
+        qrImg.alt = "Syfour Fonepay Merchant QR Code";
+        qrImg.onerror = function () {
+          qrHost.innerHTML =
+            '<div class="small muted" style="padding:10px 12px;border-radius:10px;background:#ffffff;border:1px solid #cbd5e1;">' +
+              '<strong>Direct QR via WhatsApp:</strong> Tap <em>Send Screenshot on WhatsApp</em> below to receive our verified Fonepay / eSewa merchant QR immediately.' +
+            "</div>";
+        };
+        qrImg.src = "/assets/fonepay-qr.png";
+        qrHost.appendChild(qrImg);
+      }
+
+      document.getElementById("btnPaywallCopyRef")?.addEventListener("click", function () {
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(refCode);
+          }
+        } catch (_e) {}
+        showToast("Copied " + refCode, "ok");
+      });
+      document.getElementById("btnPaywallBackEdit")?.addEventListener("click", function () {
+        _paywallState.intentResult = null;
+        _paywallState.error = "";
+        renderPaywallBody();
+      });
+      return;
+    }
+
+    // Step 1: Focused Single-Plan Checkout Card
+    var guaranteeLine =
+      activeTab === "stripe"
+        ? '<li><strong>7-Day 100% Money-Back Guarantee</strong></li>'
+        : '<li><strong>7-Day 100% eSewa Money-Back Guarantee</strong></li>';
+    var highlightsHtml = isTopup
+      ? '<li><strong>+20 Strict 6-Criteria Writing Gradings</strong> (Typed + Paper OCR)</li>' +
+        '<li><strong>+20 Paper Letter OCR Scans</strong></li>' +
+        '<li><strong>+90 AI Patient Voice Roleplay Turns</strong> (+15 roleplays)</li>' +
+        '<li><strong>+120 Voice Transcriptions</strong> — added directly to your active pass</li>'
+      : '<li><strong>120 Strict 6-Criteria Writing Gradings</strong> (Typed + Paper Photo OCR) &amp; Rewrite Loops</li>' +
+        '<li><strong>60 Accent-Tolerant AI Patient Voice Roleplays</strong> (360 Voice Turns)</li>' +
+        '<li><strong>2 Real Human OET Tutor Letter Audits</strong> (recommended Week 1–3 &amp; Week 5–7; usable anytime during pass)</li>' +
+        '<li><strong>All 4 Subtests:</strong> Listening, Reading, Writing &amp; Speaking calibrated for AU AHPRA, UK NMC, Ireland NMBI, NZ &amp; US VisaScreen</li>' +
+        guaranteeLine;
+
+    var fullMockShortcutHtml = isFullMock
+      ? '<div class="alert alert-blue" style="margin-bottom:0;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">' +
+          '<div class="small"><strong>Want to test Speaking free first?</strong> Try a free 3-minute Quick Roleplay right now.</div>' +
+          '<button type="button" class="btn btn-emerald btn-sm" id="btnPaywallTryQuickSpeaking">Try Free 3-Min Quick Roleplay Instead</button>' +
+        "</div>"
+      : "";
+
+    var guestNudgeHtml = guest
+      ? '<div class="alert alert-amber small" style="margin-bottom:0;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">' +
+          '<span><strong>Tip:</strong> Sign in first so your 90-Day Pass stays linked to your email across devices.</span>' +
+          '<button type="button" class="btn btn-outline btn-sm" id="btnPaywallSignIn">Sign In First</button>' +
+        "</div>"
+      : "";
+
+    var methodTabsHtml = stripeEnabled
+      ? '<div class="paywall-method-tabs" role="tablist" aria-label="Checkout payment region">' +
+          '<button type="button" role="tab" class="paywall-method-tab' + (activeTab === "nepal" ? " active" : "") + '" data-paywall-tab="nepal" aria-selected="' + (activeTab === "nepal") + '">Nepal (Fonepay / eSewa / Khalti)</button>' +
+          '<button type="button" role="tab" class="paywall-method-tab' + (activeTab === "stripe" ? " active" : "") + '" data-paywall-tab="stripe" aria-selected="' + (activeTab === "stripe") + '">International Card ($' + esc(String(displayUsd)) + ' USD)</button>' +
+        "</div>"
+      : "";
+
+    var affiliateBadgeHtml = storedAffiliateCode
+      ? '<div class="paywall-affiliate-badge" id="paywallAffiliateBadge">' +
+          '<span class="chip chip-teal">Referral applied: ' + esc(storedAffiliateCode) + "</span>" +
+        "</div>"
+      : "";
+
+    var checkoutSectionHtml = "";
+    if (activeTab === "stripe") {
+      var stripeSummaryLine = isTopup
+        ? "$" + displayUsd + " USD — Quota Top-Up Pack"
+        : "$" + displayUsd + " USD — 90-Day OET Nursing Mastery Pass";
+      checkoutSectionHtml =
+        '<div class="paywall-plan-card">' +
+          '<div class="row-between" style="flex-wrap:wrap;gap:6px;">' +
+            '<strong style="font-size:16px;font-family:var(--font-display);">' + esc(stripeSummaryLine) + "</strong>" +
+            '<span class="chip chip-teal">Stripe USD · Instant</span>' +
+          "</div>" +
+          '<div class="paywall-price-row">' +
+            '<span class="paywall-price-main">$' + esc(String(displayUsd)) + " USD</span>" +
+            '<span class="small muted">' + (isTopup ? "One-time top-up" : "One-time · 90 days · No auto-renewal") + "</span>" +
+          "</div>" +
+          '<div class="small muted">India / Philippines / International Visa &amp; Mastercard via Stripe. Activates automatically on completion.</div>' +
+          '<ul class="paywall-highlights">' + highlightsHtml + "</ul>" +
+        "</div>" +
+        affiliateBadgeHtml +
+        (_paywallState.error ? '<div class="alert alert-red small" style="margin-bottom:0;">' + esc(_paywallState.error) + "</div>" : "") +
+        '<button type="button" class="btn btn-primary btn-full" id="btnStripeCheckout"' + (_paywallState.submitting ? " disabled" : "") + ">" +
+          (_paywallState.submitting ? "Opening secure Stripe checkout…" : "Pay $" + displayUsd + " USD with International Card (Stripe)") +
+        "</button>";
+    } else {
+      checkoutSectionHtml =
+        '<div class="paywall-plan-card">' +
+          '<div class="row-between" style="flex-wrap:wrap;gap:6px;">' +
+            '<strong style="font-size:16px;font-family:var(--font-display);">' + esc(planLabel) + "</strong>" +
+            '<span class="chip chip-teal">' + (isTopup ? "Instant Add-On" : launchBetaActive ? "Launch Beta NPR " + activePassPrice.toLocaleString("en-US") : "Standard NPR " + activePassPrice.toLocaleString("en-US")) + "</span>" +
+          "</div>" +
+          '<div class="paywall-price-row">' +
+            '<span class="paywall-price-main">NPR ' + esc(displayPrice.toLocaleString("en-US")) + "</span>" +
+            (!isTopup && launchBetaActive && activePassPrice < 5999 ? '<span class="paywall-price-strike">NPR 5,999</span>' : "") +
+            '<span class="small muted">' + (isTopup ? "One-time top-up" : "One-time · 90 days · No auto-renewal") + "</span>" +
+          "</div>" +
+          '<ul class="paywall-highlights">' + highlightsHtml + "</ul>" +
+          (!isTopup ? '<div class="small muted">Compare with NPR 15,000–30,000 Kathmandu coaching &amp; AUD 587 (~NPR 52,000) official exam fee.</div>' : "") +
+        "</div>" +
+        affiliateBadgeHtml +
+        '<div>' +
+          '<div class="field-label" style="margin-bottom:6px;">Choose Nepal Payment Method</div>' +
+          '<div class="paywall-rail-grid" role="radiogroup" aria-label="Payment method">' +
+            [
+              { id: "fonepay", label: "Fonepay QR" },
+              { id: "esewa", label: "eSewa" },
+              { id: "khalti", label: "Khalti" }
+            ].map(function (r) {
+              var on = _paywallState.paymentRail === r.id;
+              return '<button type="button" class="paywall-rail-btn' + (on ? " selected" : "") + '" data-paywall-rail="' + r.id + '" aria-pressed="' + on + '">' + esc(r.label) + "</button>";
+            }).join("") +
+          "</div>" +
+        "</div>" +
+        '<div>' +
+          '<label class="field-label" for="paywallContactInput">Your WhatsApp Number (for 10-min activation)</label>' +
+          '<input type="tel" id="paywallContactInput" class="input-area input-compact" placeholder="+977 98XXXXXXXX" value="' + esc(_paywallState.contact) + '" />' +
+        "</div>" +
+        (_paywallState.error ? '<div class="alert alert-red small" style="margin-bottom:0;">' + esc(_paywallState.error) + "</div>" : "") +
+        '<button type="button" class="btn btn-primary btn-full" id="btnPaywallCreateIntent"' + (_paywallState.submitting ? " disabled" : "") + ">" +
+          (_paywallState.submitting ? "Generating reference code…" : "Get Payment Code & QR (NPR " + displayPrice.toLocaleString("en-US") + ")") +
+        "</button>";
+    }
+
+    body.innerHTML =
+      '<div class="stack-sm">' +
+        fullMockShortcutHtml +
+        guestNudgeHtml +
+        methodTabsHtml +
+        checkoutSectionHtml +
+      "</div>";
+
+    body.querySelectorAll("[data-paywall-tab]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var nextTab = btn.getAttribute("data-paywall-tab") === "stripe" ? "stripe" : "nepal";
+        if (_paywallState.checkoutTab !== nextTab) {
+          _paywallState.checkoutTab = nextTab;
+          _paywallState.error = "";
+          renderPaywallBody();
+        }
+      });
+    });
+
+    body.querySelectorAll("[data-paywall-rail]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        _paywallState.paymentRail = btn.getAttribute("data-paywall-rail") || "fonepay";
+        renderPaywallBody();
+      });
+    });
+
+    var contactInp = document.getElementById("paywallContactInput");
+    if (contactInp) {
+      contactInp.addEventListener("input", function () {
+        _paywallState.contact = contactInp.value;
+      });
+    }
+
+    document.getElementById("btnPaywallSignIn")?.addEventListener("click", function () {
+      closePaywallModal();
+      openAuthModal({ tab: "signup", reason: "practice_win" });
+    });
+
+    document.getElementById("btnPaywallTryQuickSpeaking")?.addEventListener("click", function () {
+      closePaywallModal();
+      launchQuickFlowExam("speaking");
+    });
+
+    document.getElementById("btnStripeCheckout")?.addEventListener("click", async function () {
+      if (_paywallState.submitting) return;
+      _paywallState.submitting = true;
+      _paywallState.error = "";
+      renderPaywallBody();
+      try {
+        var checkoutBody = {
+          planId: isTopup ? "oet-topup-pack" : "oet-mastery-90",
+          origin: (global.location && global.location.origin) || ""
+        };
+        var affCode = getStoredAffiliateCode();
+        if (affCode) checkoutBody.affiliateCode = affCode;
+        var res = await api("/api/v1/billing/stripe-checkout", {
+          method: "POST",
+          skipPaywallModal: true,
+          body: checkoutBody
+        });
+        if (res && typeof res.checkoutUrl === "string" && /^https?:\/\//i.test(res.checkoutUrl)) {
+          global.location.assign(res.checkoutUrl);
+          return;
+        }
+        throw new Error((res && res.message) || "Stripe checkout URL was not returned. Please retry.");
+      } catch (err) {
+        _paywallState.submitting = false;
+        _paywallState.error = (err && err.message) || "Could not start Stripe checkout. Please retry.";
+        renderPaywallBody();
+      }
+    });
+
+    document.getElementById("btnPaywallCreateIntent")?.addEventListener("click", async function () {
+      var contact = String((document.getElementById("paywallContactInput") && document.getElementById("paywallContactInput").value) || _paywallState.contact || "").trim();
+      _paywallState.contact = contact;
+      if (contact.length < 7) {
+        _paywallState.error = "Enter your WhatsApp phone number so we can confirm activation.";
+        renderPaywallBody();
+        return;
+      }
+      _paywallState.submitting = true;
+      _paywallState.error = "";
+      renderPaywallBody();
+      try {
+        var intentBody = {
+          planId: isTopup ? "oet-topup-pack" : "oet-mastery-90",
+          rail: _paywallState.paymentRail,
+          contact: contact
+        };
+        var affCode = getStoredAffiliateCode();
+        if (affCode) intentBody.affiliateCode = affCode;
+        var res = await api("/api/v1/billing/intent", {
+          method: "POST",
+          skipPaywallModal: true,
+          body: intentBody
+        });
+        _paywallState.submitting = false;
+        _paywallState.intentResult = res;
+        renderPaywallBody();
+      } catch (err) {
+        _paywallState.submitting = false;
+        _paywallState.error = (err && err.message) || "Could not create payment reference. Please retry.";
+        renderPaywallBody();
+      }
+    });
+  }
+
+  function openPaywallModal(opts) {
+    bindPaywallModal();
+    var modal = document.getElementById("paywallModal");
+    if (!modal) return;
+    var o = opts && typeof opts === "object" ? opts : {};
+    var stu = (state.dashboard && (state.dashboard.student || state.dashboard.profile)) || {};
+    var stripeOn = Boolean(state.config && state.config.stripeEnabled);
+    _paywallState = {
+      reason: o.reason || "free_cap_reached",
+      action: o.action || null,
+      message: o.message || "",
+      planId: o.planId || (o.reason === "pass_quota_exceeded" ? "oet-topup-pack" : "oet-mastery-90"),
+      checkoutTab: o.checkoutTab === "stripe" && stripeOn ? "stripe" : "nepal",
+      paymentRail: o.paymentRail || "fonepay",
+      contact: o.contact || (stu.contact && !/@/.test(stu.contact) ? stu.contact : "") || "",
+      intentResult: null,
+      submitting: false,
+      error: ""
+    };
+    _paywallReturnFocus = document.activeElement;
+    renderPaywallBody();
+    modal.classList.remove("hidden");
+    api("/api/v1/funnel/event", {
+      method: "POST",
+      skipPaywallModal: true,
+      body: { type: "paywall_opened", meta: { reason: _paywallState.reason, action: _paywallState.action } }
+    }).catch(function () {});
   }
 
   // ---------- Knowledge Guide Drawer & Held-Out Check Modal ----------
@@ -1853,10 +2473,17 @@
     }
 
     origBody
-      .querySelectorAll("script, style, link, #bugSnipOverlay, #bugReportModal, #confirm-modal, #toastHost, .hidden")
+      .querySelectorAll("script, style, link, #bugSnipOverlay, #bugReportModal, #paywallModal, #confirm-modal, #toastHost, .hidden")
       .forEach(function (n) {
         n.remove();
       });
+    origBody.querySelectorAll("img[data-clinical-draft]").forEach(function (im) {
+      var ph = document.createElement("div");
+      ph.style.cssText =
+        "display:flex;align-items:center;justify-content:center;min-height:80px;padding:12px;border-radius:10px;border:1px dashed #94a3b8;background:#e2e8f0;color:#475569;font-size:12px;font-weight:700;";
+      ph.textContent = "[handwritten letter photo redacted]";
+      im.replaceWith(ph);
+    });
     origBody.querySelectorAll("img").forEach(function (im) {
       var imgSrc = im.getAttribute("src") || "";
       if (imgSrc && !imgSrc.startsWith("data:")) im.removeAttribute("src");
@@ -2320,7 +2947,12 @@
       };
     }
     if (seg0 === "progress") {
-      var ptab = seg1 && VALID_PROGRESS_TABS.indexOf(seg1.toLowerCase()) >= 0 ? seg1.toLowerCase() : "overview";
+      var qTab = query.tab ? String(query.tab).toLowerCase() : "";
+      var segTab = seg1 ? seg1.toLowerCase() : "";
+      var ptab =
+        (qTab && VALID_PROGRESS_TABS.indexOf(qTab) >= 0 && qTab) ||
+        (segTab && VALID_PROGRESS_TABS.indexOf(segTab) >= 0 && segTab) ||
+        "overview";
       return {
         view: "progress",
         studio: null,
@@ -2340,11 +2972,182 @@
     return "#/" + s.replace(/^\/+/, "");
   }
 
+  var WEBVIEW_DISMISS_KEY = "syfour_oet_webview_dismissed";
+
+  function detectInAppWebView(ua) {
+    var s = String(ua || "");
+    if (!s) return false;
+    if (
+      /(?:^|[^A-Za-z0-9])(FBAN|FBAV|FB_IAB|FBIOS|FBSS|Instagram|TikTok|BytedanceWebview|musical_ly|WhatsApp|Viber)(?=$|[^A-Za-z0-9])/i.test(s) ||
+      /(?:^|[^A-Za-z0-9])Line\//i.test(s)
+    ) {
+      return true;
+    }
+    if (/Android/i.test(s) && /;\s*wv\)/i.test(s) && !/HeadlessChrome/i.test(s)) {
+      return true;
+    }
+    return false;
+  }
+
+  function syncWebViewBannerOffset() {
+    var banner = document.getElementById("webviewMicBanner");
+    var body = document.body;
+    var inExam = Boolean(body && (body.classList.contains("exam-open") || body.classList.contains("exam-focus-mode")));
+    var visible = Boolean(banner && !banner.classList.contains("hidden") && !inExam);
+    if (body) body.classList.toggle("has-webview-banner", visible);
+    if (visible) {
+      var h = banner.offsetHeight || 0;
+      document.documentElement.style.setProperty("--webview-banner-h", h + "px");
+    } else {
+      document.documentElement.style.setProperty("--webview-banner-h", "0px");
+    }
+  }
+
+  function initWebViewMicBanner() {
+    var banner = document.getElementById("webviewMicBanner");
+    if (!banner) {
+      syncWebViewBannerOffset();
+      return;
+    }
+    var ua = (global.navigator && global.navigator.userAgent) || "";
+    var dismissed = false;
+    try {
+      dismissed = Boolean(global.sessionStorage && global.sessionStorage.getItem(WEBVIEW_DISMISS_KEY) === "1");
+    } catch (_e) {
+      dismissed = false;
+    }
+    if (!detectInAppWebView(ua) || dismissed) {
+      banner.classList.add("hidden");
+      syncWebViewBannerOffset();
+      return;
+    }
+
+    var isIOS = /iPhone|iPad|iPod/i.test(ua);
+    var isAndroid = /Android/i.test(ua);
+    var textEl = document.getElementById("webviewMicText");
+    if (textEl) {
+      if (isIOS) {
+        textEl.innerHTML =
+          "In-app browser blocks microphone &mdash; tap <strong>&#8943; &rarr; Open in Safari</strong> for Voice Roleplay.";
+      } else {
+        textEl.innerHTML =
+          "Facebook/Instagram browser blocks microphone &mdash; tap <strong>&#8942; &rarr; Open in Chrome</strong> for Voice Roleplay.";
+      }
+    }
+
+    var openChromeBtn = document.getElementById("btnWebviewOpenChrome");
+    if (openChromeBtn) {
+      var refreshOpenChromeIntent = function () {
+        var loc = global.location || {};
+        if (isAndroid && /^https?:$/i.test(String(loc.protocol || ""))) {
+          var scheme = String(loc.protocol).replace(":", "");
+          var intentUrl =
+            "intent://" +
+            String(loc.host || "") +
+            String(loc.pathname || "") +
+            String(loc.search || "") +
+            "#Intent;scheme=" +
+            scheme +
+            ";package=com.android.chrome;S.browser_fallback_url=" +
+            encodeURIComponent(String(loc.href || "")) +
+            ";end";
+          openChromeBtn.href = intentUrl;
+          openChromeBtn.classList.remove("hidden");
+        } else {
+          openChromeBtn.setAttribute("href", "#");
+          openChromeBtn.classList.add("hidden");
+        }
+      };
+      refreshOpenChromeIntent();
+      if (isAndroid && !openChromeBtn._oetHashBound && typeof global.addEventListener === "function") {
+        openChromeBtn._oetHashBound = true;
+        openChromeBtn._oetHashHandler = function () {
+          if (banner.classList.contains("hidden")) return;
+          refreshOpenChromeIntent();
+        };
+        global.addEventListener("hashchange", openChromeBtn._oetHashHandler);
+      }
+    }
+
+    var copyBtn = document.getElementById("btnWebviewCopyLink");
+    if (copyBtn) {
+      var copyViaTextarea = function (text) {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        ta.style.pointerEvents = "none";
+        document.body.appendChild(ta);
+        var copied = false;
+        try {
+          ta.focus();
+          ta.select();
+          if (typeof ta.setSelectionRange === "function") {
+            ta.setSelectionRange(0, text.length);
+          }
+          copied = Boolean(document.execCommand && document.execCommand("copy"));
+        } catch (_e) {
+          copied = false;
+        } finally {
+          if (ta.parentNode) ta.parentNode.removeChild(ta);
+        }
+        return copied;
+      };
+      copyBtn.onclick = function () {
+        var url = String((global.location && global.location.href) || "");
+        var notifyCopied = function () {
+          showToast("Link copied — paste in Chrome or Safari", "ok");
+        };
+        var notifyCopyFailed = function () {
+          showToast("Couldn't auto-copy — copy the address bar link and open in Chrome or Safari", "info");
+        };
+        var tryFallback = function () {
+          if (copyViaTextarea(url)) notifyCopied();
+          else notifyCopyFailed();
+        };
+        if (global.navigator && global.navigator.clipboard && typeof global.navigator.clipboard.writeText === "function") {
+          global.navigator.clipboard
+            .writeText(url)
+            .then(notifyCopied)
+            .catch(tryFallback);
+        } else {
+          tryFallback();
+        }
+      };
+    }
+
+    var dismissBtn = document.getElementById("btnWebviewDismiss");
+    if (dismissBtn) {
+      dismissBtn.onclick = function () {
+        try {
+          if (global.sessionStorage) global.sessionStorage.setItem(WEBVIEW_DISMISS_KEY, "1");
+        } catch (_e) {}
+        if (openChromeBtn && openChromeBtn._oetHashHandler && typeof global.removeEventListener === "function") {
+          global.removeEventListener("hashchange", openChromeBtn._oetHashHandler);
+          openChromeBtn._oetHashBound = false;
+        }
+        banner.classList.add("hidden");
+        syncWebViewBannerOffset();
+      };
+    }
+
+    banner.classList.remove("hidden");
+    syncWebViewBannerOffset();
+    if (typeof global.requestAnimationFrame === "function") {
+      global.requestAnimationFrame(syncWebViewBannerOffset);
+    }
+  }
+
   function setExamOverlayVisible(active) {
     var ov = document.getElementById("examOverlay");
     if (ov) ov.classList.toggle("hidden", !active);
     document.body.classList.toggle("exam-open", Boolean(active));
     document.body.classList.toggle("exam-focus-mode", Boolean(active));
+    syncWebViewBannerOffset();
+    if (!active && typeof global.requestAnimationFrame === "function") {
+      global.requestAnimationFrame(syncWebViewBannerOffset);
+    }
   }
 
   function makeViewCtx(rootElOrId) {
@@ -2462,13 +3265,26 @@
         else if (global.OetAudioEngine && typeof global.OetAudioEngine.stop === "function") global.OetAudioEngine.stop();
       } catch (_e) {}
     }
+    if (prevView === "progress" && nextView !== "progress") {
+      try {
+        if (global.OetExamsProgressUI && typeof global.OetExamsProgressUI.cancelSprintVoiceWork === "function") {
+          global.OetExamsProgressUI.cancelSprintVoiceWork();
+        }
+      } catch (_e) {}
+    }
 
     state.view = nextView;
     state.studio = nextView === "learn" ? parsed.studio : null;
     state.activeLearnSession = state.studio;
     state.studioQuery = nextView === "learn" ? parsed.query || {} : null;
+    state.routeQuery = parsed.query || {};
+    if (parsed.query && parsed.query.ref) {
+      var hashRef = normalizeAffiliateCode(parsed.query.ref);
+      if (hashRef) writeStorage(AFFILIATE_REF_KEY, hashRef);
+    }
     state.examId = nextView === "exam" ? parsed.examId : null;
     if (nextView === "progress" && parsed.progressTab) state.progressTab = parsed.progressTab;
+    syncUiModeClass();
 
     var visibleSection = nextView === "exam" ? "exams" : nextView;
     document.querySelectorAll(".view-section").forEach(function (sec) {
@@ -2477,9 +3293,19 @@
       sec.classList.toggle("active", on);
     });
 
+    var activeSubtest = String((parsed.query && parsed.query.subtest) || "").toLowerCase();
     document.querySelectorAll(".nav-item, .mobile-nav-btn, #btnOpenProfile, #btnMobileProfile").forEach(function (btn) {
       var target = btn.dataset.view || btn.dataset.nav || "";
-      var on = target === visibleSection;
+      var btnSub = btn.dataset.subtest || "";
+      var on = false;
+      if (btnSub) {
+        if (visibleSection === "exams") {
+          if (btnSub === "lr") on = activeSubtest === "lr" || activeSubtest === "reading" || activeSubtest === "listening";
+          else on = activeSubtest === btnSub;
+        }
+      } else {
+        on = target === visibleSection;
+      }
       btn.classList.toggle("active", on);
       if (on) btn.setAttribute("aria-current", "page");
       else btn.removeAttribute("aria-current");
@@ -2561,6 +3387,10 @@
   function wireShellNavigation() {
     document.querySelectorAll(".nav-item, .mobile-nav-btn").forEach(function (btn) {
       btn.addEventListener("click", function () {
+        if (btn.dataset.hash) {
+          navigate(btn.dataset.hash);
+          return;
+        }
         var target = btn.dataset.view || btn.dataset.nav || "home";
         navigate("#/" + target);
       });
@@ -2588,6 +3418,11 @@
         if (isVisible("bugReportModal")) {
           ev.preventDefault();
           closeBugModal();
+          return;
+        }
+        if (isVisible("paywallModal")) {
+          ev.preventDefault();
+          closePaywallModal();
           return;
         }
         if (isVisible("heldOutCheckModal")) {
@@ -2640,6 +3475,8 @@
       }
     });
 
+    global.addEventListener("resize", syncWebViewBannerOffset);
+
     if (global.visualViewport) {
       var updateVvh = function () {
         document.documentElement.style.setProperty("--vvh", Math.round(global.visualViewport.height) + "px");
@@ -2682,6 +3519,14 @@
     var rawProf = pick("profession");
     var accent = normalizeAccentParam(pick("accent"));
 
+    var affiliateRef = normalizeAffiliateCode(pick("ref"));
+    if (affiliateRef) {
+      writeStorage(AFFILIATE_REF_KEY, affiliateRef);
+    }
+    var rawStripeCheckout = pick("stripe_checkout");
+    var stripeCheckout = rawStripeCheckout ? String(rawStripeCheckout).toLowerCase() : null;
+    var stripeRef = pick("stripe_ref");
+
     var utm = {
       source: pick("utm_source"),
       medium: pick("utm_medium"),
@@ -2695,6 +3540,9 @@
       target: rawTarget ? rawTarget.toLowerCase() : null,
       profession: rawProf === "nursing" || rawProf === "medicine" ? rawProf : null,
       accent: accent,
+      affiliateRef: affiliateRef,
+      stripeCheckout: stripeCheckout,
+      stripeRef: stripeRef,
       item: pick("item"),
       node: pick("node"),
       utm: utm,
@@ -2734,7 +3582,9 @@
         await navigate("#/exam/" + started.session.id, { replace: true });
         return true;
       }
-    } catch (_e) {}
+    } catch (err) {
+      if (err && (err.handledPaywall || err.handledAuthPrompt || err.handledDeviceLimit)) return false;
+    }
     await navigate("#/exams", { replace: true });
     return false;
   }
@@ -2782,7 +3632,7 @@
     var onboardingDone = Boolean(stu && (stu.onboardingComplete || stu.onboardingCompletedAt));
     var prompted = readStorage(ONBOARDING_PROMPT_KEY, "") === "1";
 
-    if (!cleanHash && !onboardingDone && !hasHistory && !prompted) {
+    if (!isPhase1Nursing() && !cleanHash && !onboardingDone && !hasHistory && !prompted) {
       writeStorage(ONBOARDING_PROMPT_KEY, "1");
       await navigate("#/onboarding", { replace: true });
       return;
@@ -2823,10 +3673,19 @@
   }
 
   async function boot() {
+    initWebViewMicBanner();
+    if (hasV2ModeQueryParam()) {
+      state.config.uiMode = "v2_full";
+    }
+    syncUiModeClass();
     var entry = parseEntryFlow();
+    if (entry.stripeCheckout || entry.stripeRef) {
+      stripStripeCheckoutParams();
+    }
     configureAudioEngine();
     wireShellNavigation();
     bindAuthModal();
+    bindPaywallModal();
     wireDrawerAndHeldOutModals();
     wireBugModal();
     wireKeyboardAndHistoryListeners();
@@ -2866,6 +3725,8 @@
       return api("/api/v1/config", { skipLearner: true })
         .then(function (cfg) {
           state.config = Object.assign({}, state.config, cfg || {});
+          if (hasV2ModeQueryParam()) state.config.uiMode = "v2_full";
+          syncUiModeClass();
           if (cfg && cfg.audioCdnBase) configureAudioEngine(cfg.audioCdnBase);
         })
         .catch(function () {});
@@ -2910,9 +3771,34 @@
     }
 
     await resolveInitialRoute(entry, oauthResult);
-    setTimeout(function () {
-      ensureLearnCatalog().catch(function () {});
-    }, 600);
+    if (entry && entry.stripeCheckout === "success") {
+      showToast("Payment received — activating your pass…", "ok");
+      var hadPassBefore = Boolean(
+        state.dashboard &&
+          state.dashboard.access &&
+          (state.dashboard.access.isPaid || state.dashboard.access.activePass || state.dashboard.access.hasActivePass)
+      );
+      refreshDashboard().catch(function () {});
+      setTimeout(function () {
+        refreshDashboard()
+          .then(function (d) {
+            var hasPassNow = Boolean(
+              d && d.access && (d.access.isPaid || d.access.activePass || d.access.hasActivePass)
+            );
+            if (!hadPassBefore && hasPassNow) {
+              showToast("Your 90-Day OET Nursing Mastery Pass is now active!", "ok");
+            }
+          })
+          .catch(function () {});
+      }, 2000);
+    } else if (entry && entry.stripeCheckout === "cancel") {
+      showToast("International checkout cancelled — you can retry anytime.", "info");
+    }
+    if (!isPhase1Nursing()) {
+      setTimeout(function () {
+        ensureLearnCatalog().catch(function () {});
+      }, 600);
+    }
   }
 
   // ---------- Unified Host Context Object ----------
@@ -2932,6 +3818,11 @@
     openBugModal: openBugModal,
     promptSaveProgress: promptSaveProgress,
     openAuthModal: openAuthModal,
+    openPaywallModal: openPaywallModal,
+    closePaywallModal: closePaywallModal,
+    isPhase1Nursing: isPhase1Nursing,
+    getDeviceId: getOrMintDeviceId,
+    getStoredAffiliateCode: getStoredAffiliateCode,
     startGoogleSignIn: startGoogleSignIn,
     sendEmailOtp: sendEmailOtp,
     verifyEmailOtp: verifyEmailOtp,
@@ -2976,8 +3867,15 @@
     showToast: showToast,
     openBugModal: openBugModal,
     openAuthModal: openAuthModal,
+    openPaywallModal: openPaywallModal,
+    closePaywallModal: closePaywallModal,
+    isPhase1Nursing: isPhase1Nursing,
+    getDeviceId: getOrMintDeviceId,
+    getStoredAffiliateCode: getStoredAffiliateCode,
     openKnowledgeDrawer: openKnowledgeDrawer,
-    openHeldOutCheckModal: openHeldOutCheckModal
+    openHeldOutCheckModal: openHeldOutCheckModal,
+    detectInAppWebView: detectInAppWebView,
+    syncWebViewBannerOffset: syncWebViewBannerOffset
   };
 
   boot();

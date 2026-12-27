@@ -18,6 +18,62 @@
     "Syfour Prep is an independent English communication study tool for OET™ preparation. " +
     "Not medical advice or clinical decision support. Not affiliated with Cambridge Boxhill Language Assessment (OET).";
 
+  var _sampleProofCache = null;
+  var _sampleProofLoaded = false;
+
+  var STATIC_SAMPLE_PROOF = {
+    id: "sample-proof-warfarin-discharge",
+    title: "Warfarin Discharge After Atrial Fibrillation — Strictness Proof Showcase",
+    caseSummary:
+      "District Nurse discharge referral for Mr. Alan Cooper (74M, Royal Surrey County Hospital, Guildford) following rapid atrial fibrillation and warfarin dose titration.",
+    cPlusScore: 310,
+    cPlusBand: "C+",
+    strictCapReason:
+      "Non-compensatory clinical safety cap: omitting two critical safety facts (48-hour INR blood check and severe penicillin allergy) caps OET Writing at <= 330 (Grade C+) even when English grammar sounds fluent.",
+    missingSafetyFacts: [
+      { id: "inr_48h", label: "Urgent 48-hour INR blood test following warfarin dose change" },
+      { id: "penicillin_allergy", label: "Documented severe penicillin allergy (widespread rash & lip swelling)" }
+    ],
+    irrelevantNoise: [
+      { id: "golden_retriever", label: "Golden retriever named Max" },
+      { id: "tonsillectomy_1961", label: "Childhood tonsillectomy in 1961" }
+    ],
+    cPlusLetter:
+      "06 December 2026\n\n" +
+      "The District Nurse\nGuildford Community Nursing Service\n\n" +
+      "Dear District Nurse,\n\n" +
+      "Re: Mr. Alan Cooper, DOB: 11/05/1952\n\n" +
+      "I am writing this letter to kindly inform your good self about Mr. Alan Cooper, a 74-year-old retired gentleman who is being discharged home today from Royal Surrey County Hospital following admission for rapid atrial fibrillation. He lives comfortably with his wife and their golden retriever named Max. In his past history, he underwent a childhood tonsillectomy in 1961 with full recovery.\n\n" +
+      "During his stay on the ward, his heart rate settled nicely with bisoprolol 2.5 mg daily and his warfarin dose was adjusted to 4 mg every evening. He is mobilising well independently and feels much better today.\n\n" +
+      "Please kindly visit him at home next week to check his general progress and remind him to take his warfarin tablets regularly and watch for bruising.\n\n" +
+      "Thank you for your kind cooperation.\n\n" +
+      "Yours faithfully,\nRegistered Nurse\nMedical Assessment Unit",
+    rewriteDiff: [
+      {
+        section: "Opening Purpose & Urgent Action",
+        before: "I am writing this letter to kindly inform your good self about Mr. Alan Cooper... Please kindly visit him at home next week...",
+        after: "I am writing to request an urgent home visit within 48 hours for Mr. Alan Cooper for INR blood monitoring and anticoagulation review following discharge for rapid atrial fibrillation.",
+        why: "Replaces archaic filler ('kindly inform your good self') and vague timing ('next week') with an immediate, actionable 48-hour clinical purpose."
+      },
+      {
+        section: "Clinical Safety Alerts (Missing Allergies & INR)",
+        before: "(Omitted severe penicillin allergy and 48-hour INR requirement completely.)",
+        after: "Please note Mr. Cooper has a severe penicillin allergy (widespread rash and lip swelling). Because his evening warfarin was titrated to 4 mg in hospital, a 48-hour INR check is essential to maintain his 2.0–3.0 target range.",
+        why: "Restoring both critical safety facts lifts the non-compensatory OET Content cap that kept this letter trapped at 310 (C+)."
+      },
+      {
+        section: "Removing Non-Clinical Clutter",
+        before: "He lives comfortably with his wife and their golden retriever named Max. In his past history, he underwent a childhood tonsillectomy in 1961 with full recovery.",
+        after: "Mr. Cooper lives with his wife, who supports his evening medication routine.",
+        why: "Cuts pet trivia and a 1961 surgery while keeping the only socially relevant fact: caregiver medication support."
+      }
+    ],
+    gradeBExcerpt:
+      "I am writing to request an urgent 48-hour home visit for Mr. Alan Cooper, a 74-year-old patient discharged today from Royal Surrey County Hospital following rapid atrial fibrillation. He requires an urgent INR blood test and anticoagulation review after inpatient warfarin titration to 4 mg nightly (target INR 2.0–3.0), alongside rate control with bisoprolol 2.5 mg daily. Please note his documented severe penicillin allergy (rash and lip swelling). He lives with his wife, who assists with his medication routine; please reinforce bleeding red flags and liaise with his GP once the 48-hour INR result is available.",
+    gradeBScore: 390,
+    gradeBBand: "B"
+  };
+
   var FALLBACK_REGULATORS = {
     au_ahpra: {
       id: "au_ahpra",
@@ -59,8 +115,22 @@
       minScores: { listening: 350, reading: 350, speaking: 350, writing: 300 },
       perSittingFloors: { listening: 300, reading: 300, speaking: 300, writing: 250 },
       clubbingNote:
-        "Combine up to 2 full OET Nursing sittings within 12 months if neither sitting falls below 300 in L/R/S or 250 in Writing. OET@Home is accepted.",
+        "Combine up to 2 full OET Nursing sittings within 12 months if neither sitting falls below 300 in L/R/S or 250 in Writing. OET@Home is accepted by NMC only in countries without a physical venue (Nepal candidates must sit at an authorized test centre).",
       note: "UK NMC requires Grade B (350) in Listening, Reading & Speaking, and at least C+ (300) in Writing."
+    },
+    ie_nmbi: {
+      id: "ie_nmbi",
+      label: "Ireland NMBI (Nursing & Midwifery)",
+      profession: "nursing",
+      supportedProfessions: ["nursing"],
+      defaultAccent: "en-GB",
+      sittingMode: "single_sitting",
+      acceptsOetAtHome: false,
+      minScores: { listening: 350, reading: 350, speaking: 350, writing: 300 },
+      perSittingFloors: { listening: 350, reading: 350, speaking: 350, writing: 300 },
+      clubbingNote:
+        "Single test-centre sitting only: Ireland NMBI requires Grade B (350) in Listening, Reading & Speaking and at least C+ (300) in Writing in one sitting. OET@Home is NOT accepted.",
+      note: "Ireland NMBI requires Grade B (350) in Listening, Reading & Speaking and C+ (300) in Writing (single sitting, test centre only)."
     },
     nz: {
       id: "nz",
@@ -138,7 +208,20 @@
     }
   };
 
-  var REGULATOR_ORDER = ["au_ahpra", "uk_nmc", "nz", "uk_gmc", "us_nclex"];
+  var REGULATOR_ORDER = ["au_ahpra", "uk_nmc", "ie_nmbi", "nz", "uk_gmc", "us_nclex"];
+  var NURSING_REGULATOR_ORDER = ["au_ahpra", "uk_nmc", "ie_nmbi", "nz", "us_nclex"];
+  var WHATSAPP_HELP_NUM = "9779701338341";
+
+  function formatOetAtHomeLabel(reg) {
+    if (!reg || !reg.acceptsOetAtHome) return "Test centre only";
+    if (reg.id === "uk_nmc") return "Test centre in Nepal (OET@Home non-venue countries only)";
+    return "OET@Home (non-venue countries only)";
+  }
+
+  function isPhase1(ctx) {
+    if (ctx && typeof ctx.isPhase1Nursing === "function") return ctx.isPhase1Nursing();
+    return typeof document !== "undefined" && Boolean(document.body && document.body.classList.contains("ui-phase1-nursing"));
+  }
 
   var SUBTEST_META = {
     listening: { label: "Listening", short: "L", studio: "dictation", cycleNode: "listening-part-a-consultation-notes", chipCls: "chip-blue" },
@@ -300,10 +383,19 @@
     "uk-nmc": {
       badge: "UK NMC Nursing & Midwifery",
       title: "Calibrated for UK NMC (350 L/R/S · 300 W)",
-      sub: "OET@Home is accepted and up to 2 sittings within 12 months can be combined.",
+      sub: "Nepal candidates must sit at an authorized test centre (OET@Home is accepted by NMC only in countries without a physical venue); up to 2 sittings within 12 months can be combined.",
       actions: [
         { label: "Practise Listening Part A", hash: "#/learn/dictation", tone: "btn-primary" },
         { label: "Try Empathy & Jargon Studio", hash: "#/learn/jargon", tone: "btn-secondary" }
+      ]
+    },
+    "ie-nmbi": {
+      badge: "Ireland NMBI Nursing & Midwifery",
+      title: "Calibrated for Ireland NMBI (350 L/R/S · 300 W)",
+      sub: "Single test-centre sitting required (no OET@Home). Build Writing clarity and clinical Speaking confidence.",
+      actions: [
+        { label: "Grade a Nursing Letter", hash: "#/exams?subtest=writing", tone: "btn-primary" },
+        { label: "Start 3-Min Roleplay", hash: "#/exams?subtest=speaking", tone: "btn-secondary" }
       ]
     },
     "doctors-gmc": {
@@ -322,6 +414,54 @@
       actions: [
         { label: "Start Clinical Cycle", hash: "#/learn/clinical-cycles", tone: "btn-primary" },
         { label: "Open Exam Center", hash: "#/exams", tone: "btn-secondary" }
+      ]
+    }
+  };
+
+  var ENTRY_FLOW_COPY_PHASE1 = {
+    bundle: {
+      badge: "OET Nursing Diagnostic",
+      title: "Test Your Nursing Writing or Speaking Free",
+      sub: "Get strict 6-criteria letter grading or a 3-minute AI patient roleplay right away — no coaching fees required.",
+      actions: [
+        { label: "Grade 1 Free Letter", hash: "#/exams?subtest=writing", tone: "btn-primary" },
+        { label: "Start 1 Free 3-Min Roleplay", hash: "#/exams?subtest=speaking", tone: "btn-emerald" }
+      ]
+    },
+    "ahpra-nurse": {
+      badge: "Australia AHPRA 2026 Nursing",
+      title: "Targeted to AHPRA 2026 Floors (360 R/S · 350 L/W)",
+      sub: "Train Reading & Speaking to 360 and eliminate Writing safety omissions before your test-centre sitting.",
+      actions: [
+        { label: "Grade 1 Free Letter", hash: "#/exams?subtest=writing", tone: "btn-primary" },
+        { label: "Start 1 Free 3-Min Roleplay", hash: "#/exams?subtest=speaking", tone: "btn-emerald" }
+      ]
+    },
+    "uk-nmc": {
+      badge: "UK NMC Nursing & Midwifery",
+      title: "Calibrated for UK NMC (350 L/R/S · 300 W)",
+      sub: "Nepal candidates must sit at an authorized test centre (OET@Home is accepted by NMC only in countries without a physical venue); up to 2 sittings within 12 months can be combined.",
+      actions: [
+        { label: "Grade 1 Free Letter", hash: "#/exams?subtest=writing", tone: "btn-primary" },
+        { label: "Start 1 Free 3-Min Roleplay", hash: "#/exams?subtest=speaking", tone: "btn-emerald" }
+      ]
+    },
+    "ie-nmbi": {
+      badge: "Ireland NMBI Nursing & Midwifery",
+      title: "Calibrated for Ireland NMBI (350 L/R/S · 300 W)",
+      sub: "Single test-centre sitting required (no OET@Home). Practise Nursing Writing & Patient Roleplays calibrated to NMBI floors.",
+      actions: [
+        { label: "Grade 1 Free Letter", hash: "#/exams?subtest=writing", tone: "btn-primary" },
+        { label: "Start 1 Free 3-Min Roleplay", hash: "#/exams?subtest=speaking", tone: "btn-emerald" }
+      ]
+    },
+    "nz-nurse": {
+      badge: "New Zealand NCNZ Nursing",
+      title: "Tailored to New Zealand NCNZ Floors (350 L/R/S · 300 W)",
+      sub: "Practise strict test-centre Nursing Writing, Speaking, Listening & Reading calibrated to NCNZ targets.",
+      actions: [
+        { label: "Grade 1 Free Letter", hash: "#/exams?subtest=writing", tone: "btn-primary" },
+        { label: "Start 1 Free 3-Min Roleplay", hash: "#/exams?subtest=speaking", tone: "btn-emerald" }
       ]
     }
   };
@@ -591,6 +731,10 @@
     }
     var tok = c.state && c.state.auth && c.state.auth.accessToken;
     if (tok && !headers.Authorization) headers.Authorization = "Bearer " + tok;
+    var devId = (typeof c.getDeviceId === "function" && c.getDeviceId()) || (global.localStorage && global.localStorage.getItem("oet_device_id")) || "";
+    if (devId && !headers["X-Oet-Device-Id"] && !/\/api\/(?:v1\/)?(?:config|health|sample-proof)\b/i.test(path)) {
+      headers["X-Oet-Device-Id"] = devId;
+    }
     var res = await fetch(/^https?:\/\//i.test(path) ? path : base + path, {
       method: method,
       headers: headers,
@@ -965,6 +1109,400 @@
     return queue;
   }
 
+  function normalizeAccessSummary(access) {
+    var a = access && typeof access === "object" ? access : {};
+    var q = a.quotas && typeof a.quotas === "object" ? a.quotas : {};
+    var hasPass = Boolean(a.isPaid || a.activePass || a.hasActivePass);
+    var expiresAt = (a.activePass && a.activePass.expiresAt) || a.expiresAt || null;
+    var readBucket = function (nestedKey, flatUsedKey, flatLimitKey, defLimit) {
+      var b = q[nestedKey];
+      if (b && typeof b === "object") {
+        return {
+          used: Number(b.used || 0),
+          limit: Number(b.limit != null ? b.limit : defLimit)
+        };
+      }
+      return {
+        used: Number(q[flatUsedKey] || 0),
+        limit: Number(q[flatLimitKey] != null ? q[flatLimitKey] : defLimit)
+      };
+    };
+    var humanAuditsRemaining =
+      q.humanAudits && typeof q.humanAudits.remaining === "number"
+        ? q.humanAudits.remaining
+        : typeof q.humanAuditsRemaining === "number"
+          ? q.humanAuditsRemaining
+          : (hasPass ? 2 : 0);
+    return {
+      hasPass: hasPass,
+      expiresAt: expiresAt,
+      writingGrades: readBucket("writingGrades", "writingGradesUsed", "writingGradesLimit", 120),
+      ocr: readBucket("ocr", "ocrUsed", "ocrLimit", 120),
+      roleplayTurns: readBucket("roleplayTurns", "roleplayTurnsUsed", "roleplayTurnsLimit", 360),
+      transcribe: readBucket("transcribe", "transcribeUsed", "transcribeLimit", 480),
+      humanAuditsRemaining: humanAuditsRemaining
+    };
+  }
+
+  function renderPhase1NursingHome(host, ctx, d) {
+    var prof = getActiveProfile(ctx);
+    var guest = isGuestUser(ctx);
+    var cfg = getCfg(ctx);
+    var rawRegId = prof.targetRegulator || (d.regulatorRule && d.regulatorRule.id) || "au_ahpra";
+    if (NURSING_REGULATOR_ORDER.indexOf(rawRegId) < 0) rawRegId = "au_ahpra";
+    var reg = getEffectiveRegulator(ctx, rawRegId, "nursing");
+    var cr = d.continuousReadiness || {};
+    var bottleneck = computeProjectedBottleneck(cr);
+    var acc = normalizeAccessSummary(d.access);
+    var hasPass = acc.hasPass;
+    var activePassPrice = Number(cfg.activePassPriceNpr || (cfg.launchBetaActive === false ? 5999 : 3999));
+    var flowSlug = readEntryFlowSlug(ctx);
+    var displayName = prof.name && !/^guest/i.test(prof.name) ? prof.name : "";
+    var attempts = Array.isArray(d.recentAttempts) ? d.recentAttempts : [];
+    var inProg = Array.isArray(d.inProgressExams) ? d.inProgressExams : [];
+
+    var deviceLimitHtml = d.deviceLimitReached
+      ? '<div class="ohp-callout err" id="homeDeviceLimitBanner">' +
+          '<div class="row-between" style="flex-wrap:wrap;gap:10px;align-items:center;">' +
+            '<div><strong>2-Device Limit Reached:</strong> This account is already active on 2 other devices in the last 30 days. Sign out on an old device or request a 1-minute WhatsApp device reset.</div>' +
+            '<div class="row" style="gap:8px;flex-wrap:wrap;">' +
+              '<a class="btn btn-whatsapp btn-sm" href="https://wa.me/' + WHATSAPP_HELP_NUM + '?text=' + encodeURIComponent("Hi Syfour OET Team, please reset my registered devices. Learner ID: " + (d.learnerId || "")) + '" target="_blank" rel="noopener noreferrer">Reset via WhatsApp</a>' +
+              (!guest ? '<button type="button" class="btn btn-outline btn-sm" id="btnHomeDeviceSignOut">Sign Out</button>' : "") +
+            "</div>" +
+          "</div>" +
+        "</div>"
+      : "";
+
+    var flowHtml = "";
+    if (flowSlug && !isFlowDismissed()) {
+      var flowDef = ENTRY_FLOW_COPY_PHASE1[flowSlug] || ENTRY_FLOW_COPY_PHASE1.bundle;
+      flowHtml =
+        '<div class="ohp-flow-banner" id="homeFlowBanner">' +
+          '<div class="row-between" style="flex-wrap:wrap;gap:8px;">' +
+            '<div><span class="chip chip-teal">' + esc(flowDef.badge) + '</span>' +
+            '<h2 style="margin:6px 0 4px;font-size:18px;font-weight:800;">' + esc(flowDef.title) + '</h2>' +
+            '<p class="ohp-sub" style="margin:0;">' + esc(flowDef.sub) + "</p></div>" +
+            '<button type="button" class="btn btn-ghost btn-sm" id="btnHomeDismissFlow" aria-label="Dismiss welcome banner">Dismiss</button>' +
+          "</div>" +
+          '<div class="row" style="flex-wrap:wrap;gap:8px;">' +
+            flowDef.actions.map(function (a, idx) {
+              return '<button type="button" class="btn btn-sm ' + a.tone + '" data-home-nav="' + esc(a.hash) + '" id="btnFlowAct_' + idx + '">' + esc(a.label) + "</button>";
+            }).join("") +
+          "</div>" +
+        "</div>";
+    }
+
+    var shortRegLabels = {
+      au_ahpra: "AU AHPRA",
+      uk_nmc: "UK NMC",
+      ie_nmbi: "Ireland NMBI",
+      nz: "NZ NCNZ",
+      us_nclex: "US VisaScreen"
+    };
+
+    var regToggleHtml =
+      '<div class="card stack-sm" id="homeNursingRegCard">' +
+        '<div class="row-between" style="flex-wrap:wrap;gap:8px;">' +
+          '<div><strong style="font-size:15px;">Your Destination Nursing Regulator</strong>' +
+          '<div class="small muted">1-click switch to calibrate exact 0–500 pass floors.</div></div>' +
+          '<button type="button" class="btn btn-ghost btn-sm" id="btnHomeRegRules">Compare Rules &amp; Floors</button>' +
+        "</div>" +
+        '<div class="reg-pill-bar" role="radiogroup" aria-label="Nursing destination regulator">' +
+          NURSING_REGULATOR_ORDER.map(function (rid) {
+            var on = rid === reg.id;
+            return '<button type="button" class="reg-pill-btn' + (on ? " active" : "") + '" data-home-pick-reg="' + rid + '" aria-pressed="' + on + '">' + esc(shortRegLabels[rid] || rid) + "</button>";
+          }).join("") +
+        "</div>" +
+        '<div class="ohp-reg-meta">' +
+          '<span class="ohp-floor-pill tabular">L ' + reg.minScores.listening + " · R " + reg.minScores.reading + " · W " + reg.minScores.writing + " · S " + reg.minScores.speaking + "</span>" +
+          '<span class="chip chip-blue">' + esc(reg.sittingMode === "single_sitting" ? "Single sitting" : "2 sittings / 12m") + " · " + esc(formatOetAtHomeLabel(reg)) + "</span>" +
+        "</div>" +
+        '<div class="small muted">' + esc(reg.clubbingNote) + "</div>" +
+      "</div>";
+
+    var heroScoreText = bottleneck.score !== null ? String(bottleneck.score) : "—";
+    var heroScoreCaption = bottleneck.score !== null
+      ? (cr.regulatorReady ? "All 4 Floors Met" : "Limiting: " + (SUBTEST_META[bottleneck.subtest] ? SUBTEST_META[bottleneck.subtest].label : "Subtest"))
+      : "0–500 Scale";
+
+    var passBannerHtml = hasPass
+      ? '<div class="ohp-callout ok" style="margin-top:12px;">' +
+          '<div class="row-between" style="flex-wrap:wrap;gap:8px;align-items:center;">' +
+            '<div><strong>90-Day OET Nursing Mastery Pass Active</strong>' +
+            '<div class="small muted">Writing: ' + esc(String(acc.writingGrades.used)) + "/" + esc(String(acc.writingGrades.limit)) +
+            " · Speaking Turns: " + esc(String(acc.roleplayTurns.used)) + "/" + esc(String(acc.roleplayTurns.limit)) +
+            " · Human Tutor Audits Left: <strong>" + esc(String(acc.humanAuditsRemaining)) + "</strong></div></div>" +
+            '<button type="button" class="btn btn-outline btn-sm" data-home-nav="#/profile">Quotas &amp; Tutor Audits</button>' +
+          "</div>" +
+        "</div>"
+      : '<div class="ohp-callout" style="margin-top:12px;">' +
+          '<div class="row-between" style="flex-wrap:wrap;gap:8px;align-items:center;">' +
+            '<div><strong>90-Day OET Nursing Mastery Pass · NPR ' + esc(activePassPrice.toLocaleString("en-US")) + "</strong>" +
+            '<div class="small muted">120 strict Writing gradings, 60 AI patient voice roleplays &amp; 2 real human OET tutor letter audits.</div></div>' +
+            '<button type="button" class="btn btn-primary btn-sm" id="btnHomeUpgradePass">Unlock 90-Day Pass</button>' +
+          "</div>" +
+        "</div>";
+
+    var heroHtml =
+      '<div class="card card-hero">' +
+        '<div class="row-between" style="flex-wrap:wrap;gap:8px;">' +
+          '<span class="chip chip-teal">Nursing Readiness Scorecard</span>' +
+          '<span class="chip chip-blue">AI estimate range: ±15–20 pts around official OET</span>' +
+        "</div>" +
+        '<div class="ohp-hero-main">' +
+          '<div class="ohp-score-badge">' +
+            '<div class="ohp-score-num tabular">' + esc(heroScoreText) + "</div>" +
+            '<div class="ohp-score-cap">' + esc(heroScoreCaption) + "</div>" +
+            '<div class="small muted tabular" style="margin-top:4px;">±15–20 pt band</div>' +
+          "</div>" +
+          '<div class="stack-xs" style="flex:1;min-width:220px;">' +
+            '<h2 style="margin:0;font-size:20px;font-weight:800;">' +
+              (cr.regulatorReady
+                ? "Ready for " + esc(reg.pathwayName) + "!"
+                : (cr.subtestsReadyCount || 0) + " of 4 subtests at " + esc(shortRegLabels[reg.id] || reg.pathwayName) + " floor") +
+            "</h2>" +
+            '<p class="ohp-sub" style="margin:0;">Start immediately with strict 6-criteria OET Nursing Writing grading or an accent-tolerant AI Patient Roleplay.</p>' +
+            '<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:6px;">' +
+              '<button type="button" class="btn btn-primary" data-home-nav="#/exams?subtest=writing">' + (hasPass ? "Grade a Nursing Letter" : "Grade 1 Free Letter") + "</button>" +
+              '<button type="button" class="btn btn-emerald" data-home-nav="#/exams?subtest=speaking">' + (hasPass ? "Start Patient Roleplay" : "Start 1 Free 3-Min Roleplay") + "</button>" +
+            "</div>" +
+          "</div>" +
+        "</div>" +
+        passBannerHtml +
+      "</div>";
+
+    var resumeHtml = inProg.length
+      ? '<div class="card" style="border-left:4px solid var(--teal,#0d736a);">' +
+          '<div class="row-between" style="flex-wrap:wrap;gap:8px;">' +
+            '<div><strong>Resume Saved ' + esc(SUBTEST_META[inProg[0].subtest] ? SUBTEST_META[inProg[0].subtest].label : "OET") + ' Mock</strong>' +
+            '<div class="small muted">Your draft and remaining timer are saved.</div></div>' +
+            '<button type="button" class="btn btn-primary btn-sm" data-home-nav="#/exam/' + esc(encodeURIComponent(inProg[0].id)) + '">Resume Now &rarr;</button>' +
+          "</div>" +
+        "</div>"
+      : "";
+
+    var subtestLinkMap = {
+      writing: "#/exams?subtest=writing",
+      speaking: "#/exams?subtest=speaking",
+      listening: "#/exams?subtest=lr",
+      reading: "#/exams?subtest=lr"
+    };
+
+    var subtestsHtml =
+      '<div class="ohp-subtest-grid">' +
+      ["writing", "speaking", "listening", "reading"].map(function (stKey) {
+        var meta = SUBTEST_META[stKey];
+        var st = (cr.subtests && cr.subtests[stKey]) || {};
+        var score = typeof st.score === "number" ? st.score : null;
+        var floor = typeof st.floor === "number" ? st.floor : reg.minScores[stKey];
+        var floorMet = score !== null && score >= floor;
+        var gap = score !== null ? Math.max(0, floor - score) : null;
+        var pct = score !== null ? Math.max(4, Math.min(100, Math.round((score / 500) * 100))) : 0;
+        var tickPct = Math.max(8, Math.min(96, Math.round((floor / 500) * 100)));
+        return (
+          '<div class="ohp-subtest-card">' +
+            '<div>' +
+              '<div class="row-between" style="gap:6px;">' +
+                '<strong style="font-size:15px;">' + esc(meta.label) + "</strong>" +
+                '<span class="chip ' + (score === null ? "chip-blue" : floorMet ? "chip-emerald" : "chip-amber") + '">' +
+                  (score === null ? "Untested" : floorMet ? "Band " + esc(st.band || "B") + " ✓" : gap + " pts left") +
+                "</span>" +
+              "</div>" +
+              '<div class="row-between" style="margin-top:8px;align-items:baseline;">' +
+                '<span class="tabular" style="font-size:24px;font-weight:800;">' + (score !== null ? score : "—") + '<span class="small muted"> / 500</span></span>' +
+                '<span class="small muted tabular">Floor ' + floor + "</span>" +
+              "</div>" +
+              '<div class="ohp-track" role="progressbar" aria-valuemin="0" aria-valuemax="500" aria-valuenow="' + (score || 0) + '" aria-label="' + esc(meta.label) + ' readiness">' +
+                '<div class="ohp-track-fill ' + (floorMet ? "ok" : score !== null ? "warn" : "") + '" style="width:' + pct + '%"></div>' +
+                '<div class="ohp-floor-tick" style="left:' + tickPct + '%" title="Target floor ' + floor + '"></div>' +
+              "</div>" +
+              '<div class="small muted tabular">' +
+                (score !== null ? "Est. " + Math.max(0, score - 20) + "–" + Math.min(500, score + 20) + " (±15–20 pt)" : "No graded mock yet") +
+              "</div>" +
+            "</div>" +
+            '<button type="button" class="btn btn-outline btn-sm btn-full" data-home-nav="' + esc(subtestLinkMap[stKey]) + '">Open ' + esc(meta.label) + " &rarr;</button>" +
+          "</div>"
+        );
+      }).join("") +
+      "</div>";
+
+    var historyCardHtml =
+      '<div class="card" id="homePastLettersCard">' +
+        '<div class="row-between" style="flex-wrap:wrap;gap:10px;align-items:center;">' +
+          '<div>' +
+            '<h3 style="margin:0;font-size:17px;font-weight:800;">Past Graded Letters &amp; Voice Recordings</h3>' +
+            '<p class="small muted" style="margin:3px 0 0;">' +
+              (attempts.length > 0
+                ? esc(String(attempts.length)) + " completed Nursing report" + (attempts.length === 1 ? "" : "s") + " saved — review 6-criteria breakdowns, Grade B rewrites, voice playback &amp; human tutor audits."
+                : "Every graded Nursing letter, Grade B rewrite diff, and recorded patient roleplay is saved here for review.") +
+            "</p>" +
+          "</div>" +
+          '<button type="button" class="btn btn-outline btn-sm" data-home-nav="#/progress?tab=history">View History (' + esc(String(attempts.length)) + ") &rarr;</button>" +
+        "</div>" +
+      "</div>";
+
+    var proofData = _sampleProofCache || STATIC_SAMPLE_PROOF;
+    var sampleProofHtml =
+      '<div class="card sample-proof-card" id="homeSampleProofCard">' +
+        '<div class="row-between" style="flex-wrap:wrap;gap:8px;align-items:flex-start;">' +
+          '<div>' +
+            '<span class="chip chip-amber">Strictness Proof · No Inflated Fake Grade B</span>' +
+            '<h3 style="margin:6px 0 2px;font-size:17px;font-weight:800;">' + esc(proofData.title) + "</h3>" +
+            '<p class="small muted" style="margin:0;">' + esc(proofData.caseSummary) + "</p>" +
+          "</div>" +
+          '<span class="chip chip-rose tabular" style="font-weight:800;">Capped at ' + esc(String(proofData.cPlusScore)) + '/500 (' + esc(proofData.cPlusBand) + ")</span>" +
+        "</div>" +
+        '<div class="alert alert-red small" style="margin:10px 0 8px;"><strong>Why ChatGPT gives this a B, but OET caps it at C+ (' + esc(String(proofData.cPlusScore)) + '):</strong> ' + esc(proofData.strictCapReason) + "</div>" +
+        '<div class="sample-proof-score-row">' +
+          '<span class="chip chip-rose">Missing Safety Facts: ' + esc(String((proofData.missingSafetyFacts || []).length)) + "</span>" +
+          '<span class="chip chip-amber">Irrelevant Clutter Cut: ' + esc(String((proofData.irrelevantNoise || []).length)) + "</span>" +
+          '<span class="chip chip-emerald">Upgraded Grade B Sample: ' + esc(String(proofData.gradeBScore || 390)) + "/500 (" + esc(proofData.gradeBBand || "B") + ")</span>" +
+        "</div>" +
+        '<details id="homeSampleProofDetails" style="margin-top:6px;">' +
+          '<summary style="cursor:pointer;font-weight:800;font-size:13.5px;color:var(--teal,#0d736a);">Inspect Sample C+ Letter, Safety Deductions &amp; Grade B Rewrite &rarr;</summary>' +
+          '<div class="stack-sm" style="margin-top:10px;">' +
+            '<div class="small"><strong>Missing Critical Safety Facts:</strong> ' +
+              (proofData.missingSafetyFacts || []).map(function (m) { return esc(m.label); }).join(" · ") +
+            "</div>" +
+            '<div class="small muted"><strong>Irrelevant Clutter Flagged:</strong> ' +
+              (proofData.irrelevantNoise || []).map(function (n) { return esc(n.label); }).join(" · ") +
+            "</div>" +
+            '<div class="card-soft" style="white-space:pre-wrap;font-size:12.5px;line-height:1.5;"><strong>Sample C+ Letter (' + esc(String(proofData.cPlusScore)) + '/500):</strong>\n\n' + esc(proofData.cPlusLetter) + "</div>" +
+            (Array.isArray(proofData.rewriteDiff) && proofData.rewriteDiff.length
+              ? '<div class="stack-xs">' +
+                  proofData.rewriteDiff.map(function (dItem) {
+                    return '<div class="list-row-col"><strong class="small">' + esc(dItem.section) + '</strong>' +
+                      '<div class="diff-grid">' +
+                        '<div class="diff-before"><strong>Before (C+):</strong><br/>' + esc(dItem.before) + "</div>" +
+                        '<div class="diff-after"><strong>After (Grade B):</strong><br/>' + esc(dItem.after) + "</div>" +
+                      "</div>" +
+                      '<div class="small muted">Why: ' + esc(dItem.why) + "</div></div>";
+                  }).join("") +
+                "</div>"
+              : "") +
+            '<div class="model-letter-box"><strong>Grade B Model Excerpt (' + esc(String(proofData.gradeBScore || 390)) + '/500):</strong>\n\n' + esc(proofData.gradeBExcerpt) + "</div>" +
+            '<div class="row" style="gap:8px;flex-wrap:wrap;">' +
+              '<button type="button" class="btn btn-primary btn-sm" data-home-nav="#/exams?subtest=writing">Try 1 Free Strict Letter Check &rarr;</button>' +
+            "</div>" +
+          "</div>" +
+        "</details>" +
+      "</div>";
+
+    var saveStripHtml = guest && attempts.length > 0
+      ? '<div class="ohp-save-strip" id="homeGuestSaveStrip">' +
+          '<div><strong>Save your graded letters &amp; voice recordings across shifts</strong>' +
+          '<div class="small muted">Sign in free with Google or 6-digit Email OTP — all guest reports merge automatically.</div></div>' +
+          '<button type="button" class="btn btn-primary btn-sm" id="btnHomePromptSave">Save Progress</button>' +
+        "</div>"
+      : "";
+
+    var headerHtml =
+      '<div class="ohp-head">' +
+        '<div>' +
+          '<h1 class="ohp-title">' + (guest ? "OET Nursing Readiness" : displayName ? "Welcome back, " + esc(displayName) : "OET Nursing Readiness") + "</h1>" +
+          '<p class="ohp-sub">Strict 0–500 Writing, Speaking, Listening &amp; Reading simulator for Nepali nurses.</p>' +
+        "</div>" +
+        '<div class="row" style="flex-wrap:wrap;gap:8px;">' +
+          '<button type="button" class="btn btn-outline btn-sm" data-home-nav="#/profile">' + (guest ? "Sign In / Profile" : "Profile &amp; Pass") + "</button>" +
+        "</div>" +
+      "</div>";
+
+    var footerNoticeHtml =
+      '<div class="row-between" style="flex-wrap:wrap;gap:8px;padding:4px 2px;">' +
+        '<span class="small muted">Independent OET™ Nursing preparation tool · Not affiliated with Cambridge Boxhill Language Assessment.</span>' +
+        '<button type="button" class="btn btn-ghost btn-sm" id="btnHomeLegalNotice">OET Clinical Notice &amp; Guide</button>' +
+      "</div>";
+
+    host.innerHTML =
+      '<div class="ohp-wrap">' +
+        headerHtml +
+        deviceLimitHtml +
+        flowHtml +
+        saveStripHtml +
+        regToggleHtml +
+        heroHtml +
+        resumeHtml +
+        subtestsHtml +
+        sampleProofHtml +
+        historyCardHtml +
+        footerNoticeHtml +
+      "</div>";
+
+    if (!_sampleProofLoaded) {
+      _sampleProofLoaded = true;
+      apiCall(ctx, "/api/v1/sample-proof")
+        .then(function (liveProof) {
+          if (liveProof && liveProof.id && liveProof.cPlusLetter) {
+            var unchanged =
+              proofData.id === liveProof.id &&
+              proofData.cPlusLetter === liveProof.cPlusLetter &&
+              proofData.gradeBExcerpt === liveProof.gradeBExcerpt;
+            _sampleProofCache = liveProof;
+            if (!unchanged && document.getElementById("homeSampleProofCard") && isPhase1NursingMode(ctx)) {
+              renderPhase1Home(host, ctx, d, reg, cr, bottleneck, inProg, attempts, guest, displayName, flowSlug);
+            }
+          }
+        })
+        .catch(function () {});
+    }
+
+    var dismissFlowBtn = document.getElementById("btnHomeDismissFlow");
+    if (dismissFlowBtn) {
+      dismissFlowBtn.onclick = function () {
+        dismissFlowBanner();
+        var el = document.getElementById("homeFlowBanner");
+        if (el) el.remove();
+      };
+    }
+    var regRulesBtn = document.getElementById("btnHomeRegRules");
+    if (regRulesBtn) regRulesBtn.onclick = function () { triggerKnowledgeDrawer(ctx, "regulators"); };
+    var legalBtn = document.getElementById("btnHomeLegalNotice");
+    if (legalBtn) legalBtn.onclick = function () { triggerKnowledgeDrawer(ctx, "legal"); };
+    var upgBtn = document.getElementById("btnHomeUpgradePass");
+    if (upgBtn) {
+      upgBtn.onclick = function () {
+        if (typeof ctx.openPaywallModal === "function") ctx.openPaywallModal({ reason: "home_upgrade" });
+      };
+    }
+    var devSignOut = document.getElementById("btnHomeDeviceSignOut");
+    if (devSignOut) {
+      devSignOut.onclick = function () {
+        if (typeof ctx.signOut === "function") ctx.signOut();
+      };
+    }
+    var promptSaveBtn = document.getElementById("btnHomePromptSave");
+    if (promptSaveBtn) {
+      promptSaveBtn.onclick = function () {
+        if (typeof ctx.openAuthModal === "function") ctx.openAuthModal({ tab: "signup", reason: "practice_win" });
+        else navigateTo(ctx, "#/profile");
+      };
+    }
+
+    host.querySelectorAll("[data-home-nav]").forEach(function (btn) {
+      btn.onclick = function () { navigateTo(ctx, btn.dataset.homeNav); };
+    });
+
+    host.querySelectorAll("[data-home-pick-reg]").forEach(function (btn) {
+      btn.onclick = async function () {
+        var nextRegId = btn.dataset.homePickReg;
+        if (!nextRegId || nextRegId === reg.id) return;
+        var nextInfo = getEffectiveRegulator(ctx, nextRegId, "nursing");
+        btn.disabled = true;
+        try {
+          await saveProfilePatch(ctx, {
+            profession: "nursing",
+            targetRegulator: nextRegId,
+            preferredAccent: nextInfo.defaultAccent
+          });
+          notifyToast(ctx, "Regulator calibrated to " + nextInfo.pathwayName + ".", "ok");
+        } catch (err) {
+          btn.disabled = false;
+          notifyToast(ctx, (err && err.message) || "Could not switch regulator.", "err");
+        }
+      };
+    });
+  }
+
   function renderHome(arg1, arg2) {
     injectScopedStyles();
     bindGlobalEscOnce();
@@ -978,6 +1516,11 @@
       host.innerHTML =
         '<div class="ohp-wrap"><div class="card"><div class="skeleton" style="height:24px;width:240px;margin-bottom:10px;"></div>' +
         '<p class="ohp-sub">Loading your clinical readiness hub…</p></div></div>';
+      return;
+    }
+
+    if (isPhase1(ctx)) {
+      renderPhase1NursingHome(host, ctx, d);
       return;
     }
 
@@ -1023,7 +1566,7 @@
 
     // 2. Read-Only Locked Regulator & Profession Header Badge (ZERO mutable dropdown!)
     var sittingLabel = reg.sittingMode === "single_sitting" ? "Single sitting only" : "Up to 2 sittings in 12m";
-    var homeTestLabel = reg.acceptsOetAtHome ? "OET@Home accepted" : "Test centre only";
+    var homeTestLabel = formatOetAtHomeLabel(reg);
     var lockedRegHtml =
       '<div class="ohp-reg-lock" id="homeLockedRegulatorBar">' +
         '<div class="ohp-reg-meta">' +
@@ -1439,7 +1982,7 @@
                       '<span class="ohp-floor-pill">W ' + info.minScores.writing + "</span>" +
                       '<span class="ohp-floor-pill">S ' + info.minScores.speaking + "</span>" +
                     "</div>" +
-                    '<span class="ohp-choice-sub">' + (info.acceptsOetAtHome ? "OET@Home accepted" : "Test centre required (no OET@Home)") + " · " + esc(info.note) + "</span>" +
+                    '<span class="ohp-choice-sub">' + esc(formatOetAtHomeLabel(info)) + " · " + esc(info.note) + "</span>" +
                   "</button>"
                 );
               }).join("") +
@@ -1812,10 +2355,76 @@
     var d = getDash(ctx);
     var prof = getActiveProfile(ctx);
     var guest = isGuestUser(ctx);
+    var phase1 = isPhase1(ctx);
+    var cfg = getCfg(ctx);
     var draft = getProfileDraft(ctx);
+    if (phase1) {
+      if (draft.profession !== "nursing") draft.profession = "nursing";
+      if (NURSING_REGULATOR_ORDER.indexOf(draft.targetRegulator) < 0) draft.targetRegulator = "au_ahpra";
+    }
+    var regList = phase1 ? NURSING_REGULATOR_ORDER : REGULATOR_ORDER;
     var effectiveReg = getEffectiveRegulator(ctx, draft.targetRegulator, draft.profession);
     var authEmail = prof.authEmail || prof.contact || (ctx.state && ctx.state.auth && ctx.state.auth.email) || "";
     var providers = Array.isArray(prof.authProviders) ? prof.authProviders : [];
+    var acc = normalizeAccessSummary(d.access);
+    var hasPass = acc.hasPass;
+    var activePassPrice = Number(cfg.activePassPriceNpr || (cfg.launchBetaActive === false ? 5999 : 3999));
+
+    var deviceLimitBannerHtml = d.deviceLimitReached
+      ? '<div class="ohp-callout err" id="profileDeviceLimitBanner">' +
+          '<div class="row-between" style="flex-wrap:wrap;gap:10px;align-items:center;">' +
+            '<div><strong>2-Device Limit Reached:</strong> This account is already active on 2 other devices in the last 30 days. Message WhatsApp +977 970-1338341 for an instant device reset.</div>' +
+            '<a class="btn btn-whatsapp btn-sm" href="https://wa.me/' + WHATSAPP_HELP_NUM + '?text=' + encodeURIComponent("Hi Syfour OET Team, please reset my registered devices. Learner ID: " + (d.learnerId || "")) + '" target="_blank" rel="noopener noreferrer">Reset via WhatsApp</a>' +
+          "</div>" +
+        "</div>"
+      : "";
+
+    var renderQuotaRow = function (label, used, limit) {
+      var u = Number(used || 0);
+      var l = Math.max(1, Number(limit || 1));
+      var pct = Math.min(100, Math.round((u / l) * 100));
+      var cls = pct >= 100 ? "full" : pct >= 80 ? "warn" : "";
+      return (
+        '<div class="quota-row">' +
+          '<div class="row-between small"><span>' + esc(label) + '</span><strong class="tabular">' + u + " / " + l + "</strong></div>" +
+          '<div class="quota-bar-track"><div class="quota-bar-fill ' + cls + '" style="width:' + pct + '%"></div></div>' +
+        "</div>"
+      );
+    };
+
+    var passAndQuotasHtml =
+      '<div class="card stack-sm" id="profileQuotaCard">' +
+        '<div class="row-between" style="flex-wrap:wrap;gap:8px;">' +
+          '<h3 style="margin:0;font-size:16px;font-weight:800;">' + (hasPass ? "90-Day Nursing Pass &amp; Quotas" : "Free Diagnostic &amp; 90-Day Pass") + "</h3>" +
+          '<span class="chip ' + (hasPass ? "chip-emerald" : "chip-blue") + '">' + (hasPass ? "Active Pass ✓" : "Free Tier") + "</span>" +
+        "</div>" +
+        (hasPass
+          ? '<div class="stack-xs">' +
+              (acc.expiresAt ? '<div class="small muted">Valid through <strong>' + esc(fmtDateShort(acc.expiresAt)) + "</strong></div>" : "") +
+              renderQuotaRow("Writing Gradings (Typed + OCR)", acc.writingGrades.used, acc.writingGrades.limit) +
+              renderQuotaRow("Paper Photo OCR Scans", acc.ocr.used, acc.ocr.limit) +
+              renderQuotaRow("AI Patient Roleplay Turns", acc.roleplayTurns.used, acc.roleplayTurns.limit) +
+              renderQuotaRow("Voice Transcriptions", acc.transcribe.used, acc.transcribe.limit) +
+              '<div class="row-between small" style="padding-top:4px;">' +
+                '<span>Human OET Tutor Letter Audits Left</span>' +
+                '<span class="chip chip-teal tabular">' + esc(String(acc.humanAuditsRemaining)) + " remaining</span>" +
+              "</div>" +
+              '<button type="button" class="btn btn-outline btn-sm btn-full" id="btnProfTopupPack" style="margin-top:4px;">Add Quota Top-Up Pack (NPR 499)</button>' +
+            "</div>"
+          : '<div class="stack-xs">' +
+              '<div class="small muted">Unlock 120 Writing gradings, 60 AI patient voice roleplays (360 turns), and 2 real human OET tutor letter audits for NPR ' + esc(activePassPrice.toLocaleString("en-US")) + ".</div>" +
+              '<button type="button" class="btn btn-primary btn-sm btn-full" id="btnProfUpgradePass">Unlock 90-Day Pass (NPR ' + esc(activePassPrice.toLocaleString("en-US")) + ")</button>" +
+            "</div>") +
+      "</div>";
+
+    var tutorAuditsCardHtml =
+      '<div class="card stack-sm" id="profileTutorAuditsCard">' +
+        '<div class="row-between" style="flex-wrap:wrap;gap:8px;">' +
+          '<h3 style="margin:0;font-size:16px;font-weight:800;">Human Tutor Letter Audits</h3>' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-prof-nav="#/progress?tab=history">Past Letters &rarr;</button>' +
+        "</div>" +
+        '<div id="profileTutorAuditsBody" class="small muted">Loading your human tutor audit history…</div>' +
+      "</div>";
 
     var accountCardHtml = "";
     if (guest) {
@@ -1826,7 +2435,9 @@
             '<span class="chip chip-amber">Guest Mode</span>' +
           "</div>" +
           '<div class="ohp-callout" style="font-size:12.5px;">' +
-            "<strong>Atomic Guest Progress Merge:</strong> Sign in with Google or 6-digit Email OTP to back up your practice drills, 4-box Mistake Clinic queue, XP, voice recordings, and 0–500 projection across shifts and devices." +
+            (phase1
+              ? "<strong>Save Your Nursing Progress:</strong> Sign in with Google or 6-digit Email OTP to back up your graded referral letters, voice roleplay recordings, human tutor audits, and 90-Day Pass across shifts and devices."
+              : "<strong>Atomic Guest Progress Merge:</strong> Sign in with Google or 6-digit Email OTP to back up your practice drills, 4-box Mistake Clinic queue, XP, voice recordings, and 0–500 projection across shifts and devices.") +
           "</div>" +
           '<button type="button" class="btn btn-google btn-full" id="btnProfGoogleSignIn">' +
             "<span>Continue with Google</span>" +
@@ -1880,31 +2491,34 @@
 
     var disclaimerCardHtml =
       '<div class="card stack-sm">' +
-        '<h3 style="margin:0;font-size:15px;font-weight:800;">Clinical Guide &amp; Notice</h3>' +
+        '<h3 style="margin:0;font-size:15px;font-weight:800;">Clinical Guide &amp; Support</h3>' +
         '<div class="ohp-disclaimer-box">' + esc(getLegalDisclaimer(ctx)) + "</div>" +
-        '<button type="button" class="btn btn-outline btn-sm btn-full" id="btnProfOpenGuide">Open OET Clinical Knowledge Guide →</button>' +
+        '<button type="button" class="btn btn-outline btn-sm btn-full" id="btnProfOpenGuide">Open OET Clinical Knowledge Guide &rarr;</button>' +
+        '<button type="button" class="btn btn-ghost btn-sm btn-full" id="btnProfReportBug">Report Technical Issue</button>' +
       "</div>";
 
     var formHtml =
       '<div class="card stack-md" id="profileSettingsFormCard">' +
         '<div class="row-between" style="flex-wrap:wrap;gap:8px;">' +
           '<div><h2 style="margin:0;font-size:18px;font-weight:800;">Clinical Profile &amp; Study Schedule</h2>' +
-          '<p class="small muted" style="margin:2px 0 0;">Changes immediately re-calibrate your Study Hub regulator floors and timeline.</p></div>' +
-          '<button type="button" class="btn btn-ghost btn-sm" id="btnProfRerunOnb">4-Step Guided Setup</button>' +
+          '<p class="small muted" style="margin:2px 0 0;">Changes immediately re-calibrate your Nursing regulator floors and timeline.</p></div>' +
+          (!phase1 ? '<button type="button" class="btn btn-ghost btn-sm" id="btnProfRerunOnb">4-Step Guided Setup</button>' : "") +
         "</div>" +
         '<div class="grid-2">' +
           '<div><label class="field-label" for="profNameInput">Display Name</label>' +
           '<input type="text" id="profNameInput" class="input-area" placeholder="e.g. Sunita Gurung, RN" value="' + esc(draft.name) + '" /></div>' +
-          '<div><div class="field-label">Clinical Profession</div>' +
-          '<div class="segmented">' +
-            '<button type="button" class="seg-btn ' + (draft.profession === "nursing" ? "active" : "") + '" data-prof-track="nursing">Nursing &amp; Midwifery</button>' +
-            '<button type="button" class="seg-btn ' + (draft.profession === "medicine" ? "active" : "") + '" data-prof-track="medicine">Medicine</button>' +
-          "</div></div>" +
+          (phase1
+            ? '<div><div class="field-label">Clinical Track</div><div class="ohp-callout ok" style="padding:9px 12px;"><strong>Nursing &amp; Midwifery</strong> · OET Nursing Edition</div></div>'
+            : '<div><div class="field-label">Clinical Profession</div>' +
+              '<div class="segmented">' +
+                '<button type="button" class="seg-btn ' + (draft.profession === "nursing" ? "active" : "") + '" data-prof-track="nursing">Nursing &amp; Midwifery</button>' +
+                '<button type="button" class="seg-btn ' + (draft.profession === "medicine" ? "active" : "") + '" data-prof-track="medicine">Medicine</button>' +
+              "</div></div>") +
         "</div>" +
         '<div>' +
           '<label class="field-label" for="profRegSelect">Destination Regulator</label>' +
           '<select id="profRegSelect" class="input-area">' +
-            REGULATOR_ORDER.map(function (regId) {
+            regList.map(function (regId) {
               var info = getEffectiveRegulator(ctx, regId, draft.profession);
               return '<option value="' + regId + '"' + (draft.targetRegulator === regId ? " selected" : "") + ">" + esc(info.pathwayName) + "</option>";
             }).join("") +
@@ -1912,7 +2526,7 @@
           '<div class="ohp-callout" id="profRegFloorPreview" style="margin-top:8px;">' +
             '<div class="row-between" style="flex-wrap:wrap;gap:6px;">' +
               '<strong>' + esc(effectiveReg.pathwayName) + "</strong>" +
-              '<span class="chip chip-teal">' + (effectiveReg.sittingMode === "single_sitting" ? "Single sitting" : "Up to 2 sittings in 12m") + " · " + (effectiveReg.acceptsOetAtHome ? "OET@Home OK" : "Test centre only") + "</span>" +
+              '<span class="chip chip-teal">' + (effectiveReg.sittingMode === "single_sitting" ? "Single sitting" : "Up to 2 sittings in 12m") + " · " + esc(formatOetAtHomeLabel(effectiveReg)) + "</span>" +
             "</div>" +
             '<div class="ohp-floor-pills" style="margin-top:6px;">' +
               '<span class="ohp-floor-pill">Listening ' + effectiveReg.minScores.listening + "</span>" +
@@ -1982,12 +2596,71 @@
     host.innerHTML =
       '<div class="ohp-wrap">' +
         '<div class="ohp-head"><div><h1 class="ohp-title">Profile &amp; Clinical Settings</h1>' +
-        '<p class="ohp-sub">Manage your account sync, destination regulator pathway, shift cadence, and learning-science preferences.</p></div></div>' +
+        '<p class="ohp-sub">Manage your account sync, destination regulator pathway, 90-Day Pass quotas, and human tutor audits.</p></div></div>' +
+        deviceLimitBannerHtml +
         '<div class="ohp-profile-grid">' +
-          '<div class="stack-md">' + accountCardHtml + disclaimerCardHtml + "</div>" +
+          '<div class="stack-md">' + accountCardHtml + passAndQuotasHtml + tutorAuditsCardHtml + disclaimerCardHtml + "</div>" +
           formHtml +
         "</div>" +
       "</div>";
+
+    var profUpgBtn = document.getElementById("btnProfUpgradePass");
+    if (profUpgBtn) {
+      profUpgBtn.onclick = function () {
+        if (typeof ctx.openPaywallModal === "function") ctx.openPaywallModal({ reason: "profile_upgrade" });
+      };
+    }
+    var profTopupBtn = document.getElementById("btnProfTopupPack");
+    if (profTopupBtn) {
+      profTopupBtn.onclick = function () {
+        if (typeof ctx.openPaywallModal === "function") ctx.openPaywallModal({ reason: "pass_quota_exceeded", planId: "oet-topup-pack" });
+      };
+    }
+    var profBugBtn = document.getElementById("btnProfReportBug");
+    if (profBugBtn) {
+      profBugBtn.onclick = function () {
+        if (typeof ctx.openBugModal === "function") ctx.openBugModal({ source: "profile" });
+      };
+    }
+    host.querySelectorAll("[data-prof-nav]").forEach(function (btn) {
+      btn.onclick = function () { navigateTo(ctx, btn.dataset.profNav); };
+    });
+
+    // Hydrate Human Tutor Audits asynchronously (guest-safe 200)
+    callApi(ctx, "/api/v1/tutor-audits", { skipPaywallModal: true })
+      .then(function (auditData) {
+        var box = document.getElementById("profileTutorAuditsBody");
+        if (!box) return;
+        var audits = Array.isArray(auditData && auditData.audits) ? auditData.audits : [];
+        var rem = Number((auditData && auditData.humanAuditsRemaining) != null ? auditData.humanAuditsRemaining : acc.humanAuditsRemaining);
+        if (!audits.length) {
+          box.innerHTML = hasPass
+            ? '<div>You have <strong>' + rem + ' human tutor letter audit' + (rem === 1 ? "" : "s") + '</strong> remaining. Open any graded Writing report and tap <em>Request Human Tutor Audit</em>.</div>'
+            : '<div>Included in the 90-Day OET Nursing Mastery Pass (2 real human OET examiner letter audits).</div>';
+          return;
+        }
+        box.innerHTML =
+          '<div class="stack-xs">' +
+            '<div class="small muted">' + rem + ' credit' + (rem === 1 ? "" : "s") + ' remaining</div>' +
+            audits.map(function (au) {
+              var delivered = au.status === "delivered";
+              return (
+                '<div class="audit-card">' +
+                  '<div class="row-between" style="flex-wrap:wrap;gap:6px;">' +
+                    '<strong class="small">' + esc(au.caseId || au.attemptId) + "</strong>" +
+                    '<span class="chip ' + (delivered ? "chip-emerald" : "chip-amber") + '">' + (delivered ? "Delivered" : "In Review") + "</span>" +
+                  "</div>" +
+                  (delivered && au.tutorScoreBand ? '<div class="small"><strong>Examiner Grade:</strong> ' + esc(au.tutorScoreBand) + "</div>" : "") +
+                  (delivered && au.tutorNotes ? '<div class="small" style="white-space:pre-wrap;">' + esc(au.tutorNotes) + "</div>" : '<div class="small muted">Requested ' + esc(fmtDateShort(au.requestedAt)) + " · Examiner feedback delivered here within 24–48 hours.</div>") +
+                "</div>"
+              );
+            }).join("") +
+          "</div>";
+      })
+      .catch(function () {
+        var box = document.getElementById("profileTutorAuditsBody");
+        if (box) box.textContent = "Tutor audit history unavailable right now.";
+      });
 
     // Account bindings
     var gBtn = document.getElementById("btnProfGoogleSignIn");
@@ -2219,7 +2892,7 @@
     if (consChk) consChk.onchange = function () { draft.researchConsent = Boolean(consChk.checked); };
 
     var guideBtn = document.getElementById("btnProfOpenGuide");
-    if (guideBtn) guideBtn.onclick = function () { triggerKnowledgeDrawer(ctx, "learned-vs-held"); };
+    if (guideBtn) guideBtn.onclick = function () { triggerKnowledgeDrawer(ctx, phase1 ? "regulators" : "learned-vs-held"); };
 
     var rerunBtn = document.getElementById("btnProfRerunOnb");
     if (rerunBtn) {
@@ -2554,22 +3227,33 @@
       kicker: "2026 Pathway Floors",
       title: "Regulator Sitting Rules & 0–500 Sub-Test Floors",
       render: function (ctx) {
-        var rows = [
-          { id: "au_ahpra", prof: "nursing" },
-          { id: "uk_nmc", prof: "nursing" },
-          { id: "nz", prof: "nursing" },
-          { id: "nz", prof: "medicine" },
-          { id: "uk_gmc", prof: "medicine" },
-          { id: "us_nclex", prof: "nursing" },
-          { id: "us_nclex", prof: "medicine" }
-        ].map(function (entry) {
+        var phase1 = isPhase1(ctx);
+        var entries = phase1
+          ? [
+              { id: "au_ahpra", prof: "nursing" },
+              { id: "uk_nmc", prof: "nursing" },
+              { id: "ie_nmbi", prof: "nursing" },
+              { id: "nz", prof: "nursing" },
+              { id: "us_nclex", prof: "nursing" }
+            ]
+          : [
+              { id: "au_ahpra", prof: "nursing" },
+              { id: "uk_nmc", prof: "nursing" },
+              { id: "ie_nmbi", prof: "nursing" },
+              { id: "nz", prof: "nursing" },
+              { id: "nz", prof: "medicine" },
+              { id: "uk_gmc", prof: "medicine" },
+              { id: "us_nclex", prof: "nursing" },
+              { id: "us_nclex", prof: "medicine" }
+            ];
+        var rows = entries.map(function (entry) {
           var r = getEffectiveRegulator(ctx, entry.id, entry.prof);
           return (
             "<tr>" +
               "<td><strong>" + esc(r.pathwayName) + "</strong></td>" +
               "<td class='tabular'>" + r.minScores.listening + "/" + r.minScores.reading + "/" + r.minScores.writing + "/" + r.minScores.speaking + "</td>" +
               "<td>" + (r.sittingMode === "single_sitting" ? "Single sitting" : "2 sittings / 12m") + "</td>" +
-              "<td>" + (r.acceptsOetAtHome ? "Accepted" : "Test centre only") + "</td>" +
+              "<td>" + esc(formatOetAtHomeLabel(r)) + "</td>" +
             "</tr>"
           );
         }).join("");
@@ -2579,7 +3263,7 @@
             "<thead><tr><th>Pathway</th><th>L/R/W/S</th><th>Sittings</th><th>OET@Home</th></tr></thead>" +
             "<tbody>" + rows + "</tbody>" +
           "</table></div>" +
-          '<div class="ohp-callout warn"><strong>Clubbing Note:</strong> Australia AHPRA requires at least 320 L / 340 R / 350 W / 350 S in each combined test-centre sitting.</div>'
+          '<div class="ohp-callout warn"><strong>Clubbing &amp; Nepal OET@Home Note:</strong> Australia AHPRA requires at least 320 L / 340 R / 350 W / 350 S in each combined test-centre sitting. For UK NMC, OET@Home is accepted only in countries without a physical venue — Nepal candidates must sit at an authorized test centre.</div>'
         );
       }
     },
@@ -2684,8 +3368,10 @@
   }
 
   function renderGuideTab(topicId, ctx) {
-    var key = GUIDE_ALIASES[String(topicId || "").toLowerCase()] || "learned-vs-held";
-    var def = GUIDE_TOPICS[key] || GUIDE_TOPICS["learned-vs-held"];
+    var phase1 = isPhase1(ctx);
+    var key = GUIDE_ALIASES[String(topicId || "").toLowerCase()] || (phase1 ? "regulators" : "learned-vs-held");
+    if (phase1 && key === "learned-vs-held") key = "regulators";
+    var def = GUIDE_TOPICS[key] || GUIDE_TOPICS.regulators;
     var kickerEl = document.getElementById("guideDrawerKicker");
     var titleEl = document.getElementById("guideDrawerTitle");
     var tabsEl = document.getElementById("guideDrawerTabs");
@@ -2694,7 +3380,9 @@
     if (kickerEl) kickerEl.textContent = def.kicker;
     if (titleEl) titleEl.textContent = def.title;
     if (tabsEl) {
-      var order = ["learned-vs-held", "regulators", "scoring", "safety-caps", "legal"];
+      var order = phase1
+        ? ["regulators", "scoring", "safety-caps", "legal"]
+        : ["learned-vs-held", "regulators", "scoring", "safety-caps", "legal"];
       tabsEl.innerHTML = order.map(function (tKey) {
         var tDef = GUIDE_TOPICS[tKey];
         var active = tKey === key;
@@ -2743,7 +3431,8 @@
     renderOnboarding: renderOnboarding,
     renderProfile: renderProfile,
     openKnowledgeDrawer: openKnowledgeDrawer,
-    openHeldOutCheckModal: openHeldOutCheckModal
+    openHeldOutCheckModal: openHeldOutCheckModal,
+    formatOetAtHomeLabel: formatOetAtHomeLabel
   };
 
   if (global) {

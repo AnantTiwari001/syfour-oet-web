@@ -372,8 +372,8 @@ code {
   flex-direction: column;
   justify-content: space-between;
   position: sticky;
-  top: 0;
-  height: 100vh;
+  top: var(--webview-banner-h, 0px);
+  height: calc(100vh - var(--webview-banner-h, 0px));
   z-index: 20;
 }
 
@@ -716,7 +716,7 @@ code {
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1.5px solid var(--line);
   position: sticky;
-  top: 0;
+  top: var(--webview-banner-h, 0px);
   z-index: 25;
 }
 
@@ -5893,6 +5893,7 @@ select {
   .modal-backdrop,
   .guide-drawer-backdrop,
   .bug-fab,
+  .whatsapp-help-pill,
   .progress-tabs {
     display: none !important;
   }
@@ -5906,3 +5907,708 @@ select {
     border: 1.5px solid #cbd8dc;
   }
 }
+
+/* ============================================================================
+ * Phase 1 Focused Nursing UI (`body.ui-phase1-nursing`), WhatsApp Help Pill,
+ * Concierge Checkout Modal (`#paywallModal`), Quota Bars & Tutor Audit Cards
+ * ============================================================================ */
+.nav-list-phase1,
+.mobile-nav-phase1,
+.whatsapp-help-pill {
+  display: none !important;
+}
+
+body.ui-phase1-nursing .nav-list-v2,
+body.ui-phase1-nursing .mobile-nav-v2,
+body.ui-phase1-nursing #sidebarGamifyStrip,
+body.ui-phase1-nursing #mobileGamifyPill,
+body.ui-phase1-nursing #btnOpenBugModal,
+body.ui-phase1-nursing #btnExamBugReport {
+  display: none !important;
+}
+
+body.ui-phase1-nursing .nav-list-phase1 {
+  display: flex !important;
+  flex-direction: column;
+}
+
+@media (max-width: 720px) {
+  body.ui-phase1-nursing .mobile-nav-phase1 {
+    display: grid !important;
+  }
+}
+
+body.ui-phase1-nursing .whatsapp-help-pill {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 7px;
+  position: fixed;
+  right: 16px;
+  bottom: 18px;
+  z-index: 48;
+  padding: 9px 14px;
+  border-radius: 999px;
+  background: #15803d;
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  box-shadow: 0 8px 22px rgba(21, 128, 61, 0.28);
+  border: 1.5px solid #166534;
+  transition: transform 140ms ease, background 140ms ease;
+}
+
+body.ui-phase1-nursing .whatsapp-help-pill:hover,
+body.ui-phase1-nursing .whatsapp-help-pill:focus-visible {
+  background: #166534;
+  transform: translateY(-2px);
+}
+
+body.ui-phase1-nursing .whatsapp-help-pill .ico {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2.2;
+}
+
+body.exam-open .whatsapp-help-pill,
+body.exam-focus-mode .whatsapp-help-pill {
+  display: none !important;
+}
+
+@media (max-width: 860px) {
+  body.ui-phase1-nursing .whatsapp-help-pill {
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    right: 12px;
+    padding: 8px 12px;
+    font-size: 12px;
+  }
+}
+
+/* Concierge Checkout Modal (#paywallModal) */
+.paywall-modal-card {
+  max-width: 560px;
+  width: 100%;
+}
+
+.paywall-plan-card {
+  border: 2px solid #99f6e4;
+  border-radius: 16px;
+  background: linear-gradient(145deg, #f0fdfa 0%, #ffffff 70%);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.paywall-price-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.paywall-price-main {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 800;
+  color: #0f766e;
+  font-variant-numeric: tabular-nums;
+}
+
+.paywall-price-strike {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--muted);
+  text-decoration: line-through;
+  font-variant-numeric: tabular-nums;
+}
+
+.paywall-highlights {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13.5px;
+  color: var(--ink);
+  line-height: 1.45;
+}
+
+.paywall-rail-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.paywall-rail-btn {
+  padding: 10px 8px;
+  border-radius: 11px;
+  border: 1.5px solid var(--line-strong);
+  background: #ffffff;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.paywall-rail-btn.selected {
+  border-color: var(--teal);
+  background: #ecfdf5;
+  color: #065f46;
+  box-shadow: 0 0 0 2px rgba(13, 115, 106, 0.14);
+}
+
+.paywall-ref-box {
+  padding: 14px;
+  border-radius: 14px;
+  border: 2px dashed var(--teal);
+  background: #f0fdfa;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.paywall-ref-code {
+  font-family: var(--font-mono);
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #0f766e;
+}
+
+.paywall-qr-img {
+  width: 210px;
+  max-width: 100%;
+  height: auto;
+  border-radius: 12px;
+  border: 1.5px solid var(--line-strong);
+  background: #ffffff;
+  padding: 6px;
+}
+
+/* Phase 1 Nursing 5-Regulator Pills, Quota Bars & Tutor Audits */
+.reg-pill-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.reg-pill-btn {
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line-strong);
+  background: #ffffff;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+
+.reg-pill-btn:hover {
+  border-color: var(--teal);
+  background: #f0fdfa;
+}
+
+.reg-pill-btn.active {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #ffffff;
+}
+
+.quota-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.quota-bar-track {
+  height: 8px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.quota-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0d736a, #0284c7);
+}
+
+.quota-bar-fill.warn {
+  background: linear-gradient(90deg, #f59e0b, #ea580c);
+}
+
+.quota-bar-fill.full {
+  background: #e11d48;
+}
+
+.audit-card {
+  padding: 12px 14px;
+  border-radius: 13px;
+  border: 1.5px solid var(--line);
+  background: var(--surface-soft, #f8fafc);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.btn-whatsapp {
+  background: #15803d;
+  color: #ffffff;
+  border: 1.5px solid #166534;
+}
+
+.btn-whatsapp:hover {
+  background: #166534;
+  color: #ffffff;
+}
+
+/* ==========================================================================
+   Phase 1A M1 — Paper-OET Photo OCR, Highlighted [illegible], Model Letter
+   & Public Strictness Sample Proof Card
+   ========================================================================== */
+.paper-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1.5px solid var(--line-strong);
+  background: linear-gradient(135deg, #f0fdfa 0%, #ffffff 78%);
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.paper-mode-bar > *,
+.paper-mode-bar .row {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.paper-mode-bar .segmented {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.paper-mode-bar .seg-btn {
+  white-space: normal;
+  text-align: center;
+}
+
+.paper-mode-bar .btn {
+  white-space: normal;
+  max-width: 100%;
+}
+
+.oet-pack-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.oet-pack-row .oet-pack-opt {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.oet-instant-case-btn {
+  flex: 0 0 auto;
+  align-self: center;
+  white-space: nowrap;
+  border: 1px solid var(--line-strong);
+  font-size: 11.5px;
+  padding: 6px 9px;
+}
+
+@media (max-width: 520px) {
+  .oet-pack-row {
+    flex-direction: column;
+  }
+  .oet-instant-case-btn {
+    align-self: flex-start;
+  }
+}
+
+.ocr-panel {
+  border: 1.5px dashed var(--teal, #0d736a);
+  border-radius: 14px;
+  background: #f8fffe;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.ocr-thumb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+.ocr-thumb-card {
+  border: 1.5px solid var(--line);
+  border-radius: 11px;
+  background: #ffffff;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ocr-thumb-img {
+  width: 100%;
+  height: 110px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #f1f5f9;
+}
+
+.ocr-review-banner {
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1.5px solid #0284c7;
+  background: #f0f9ff;
+  color: #0c4a6e;
+  font-size: 13px;
+  line-height: 1.45;
+  margin-bottom: 8px;
+}
+
+.ocr-illegible-strip {
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1.5px solid #f59e0b;
+  background: #fffbeb;
+  margin-bottom: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+mark.ocr-illegible {
+  background: #fde68a;
+  color: #92400e;
+  border: 1px solid #f59e0b;
+  border-radius: 5px;
+  padding: 1px 5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+mark.ocr-illegible:hover {
+  background: #fcd34d;
+}
+
+.sample-proof-card {
+  border: 1.5px solid #cbd5e1;
+  border-left: 4px solid #d97706;
+  background: linear-gradient(180deg, #fffdf7 0%, #ffffff 42%);
+}
+
+.sample-proof-score-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0;
+}
+
+.model-letter-box {
+  white-space: pre-wrap;
+  font-size: 13.5px;
+  line-height: 1.62;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1.5px solid #a7f3d0;
+  background: #ecfdf5;
+  color: #064e3b;
+  margin-top: 10px;
+}
+
+@media (max-width: 640px) {
+  .paper-mode-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* ==========================================================================
+   Phase 1A M2 — In-App WebView Mic Guard Banner & Voice Turn Retry Controls
+   ========================================================================== */
+.btn-xs {
+  min-height: 32px;
+  padding: 5px 10px;
+  font-size: 12px;
+  line-height: 1.25;
+  border-radius: 9px;
+  border-bottom-width: 2px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.webview-mic-banner {
+  position: sticky;
+  top: 0;
+  z-index: 45;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  background: #fffbeb;
+  border-bottom: 1.5px solid #f59e0b;
+  color: #78350f;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 14px 8px;
+  box-shadow: 0 2px 10px rgba(180, 83, 9, 0.08);
+}
+
+.webview-mic-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  max-width: 1200px;
+  margin: 0 auto;
+  min-width: 0;
+}
+
+.webview-mic-text {
+  flex: 1 1 220px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #78350f;
+  overflow-wrap: anywhere;
+}
+
+.webview-mic-text strong {
+  color: #451a03;
+}
+
+.webview-mic-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+.webview-mic-banner .btn-xs {
+  min-height: 32px;
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.webview-mic-dismiss {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 1.5px solid #fcd34d;
+  border-radius: 9px;
+  background: #fef3c7;
+  color: #78350f;
+  font-size: 18px;
+  line-height: 1;
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.webview-mic-dismiss:hover {
+  background: #fde68a;
+  border-color: #f59e0b;
+}
+
+body.exam-open #webviewMicBanner,
+body.exam-focus-mode #webviewMicBanner {
+  display: none !important;
+}
+
+@media (max-width: 720px) {
+  body.has-webview-banner .mobile-header {
+    padding-top: 10px;
+  }
+}
+
+.sp-turn-retry-banner {
+  border: 1.5px solid #f59e0b;
+  background: #fffbeb;
+  color: #78350f;
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.sp-turn-retry-copy {
+  font-size: 13px;
+  line-height: 1.45;
+  color: #78350f;
+  overflow-wrap: anywhere;
+}
+
+.sp-turn-retry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.sp-turn-retry-actions .btn {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.mic-orb:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+@media print {
+  body.ui-phase1-nursing .whatsapp-help-pill,
+  #webviewMicBanner {
+    display: none !important;
+  }
+}
+
+/* ==========================================================================
+   Phase 1B M5 — 25-Case Pack Search Filter, Stripe USD Tabs & Affiliate Badge
+   ========================================================================== */
+.oet-pack-filter-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.oet-pack-filter-input {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1.5px solid var(--line-strong);
+  background: #ffffff;
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.35;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+@media (min-width: 760px) {
+  .oet-pack-filter-input {
+    font-size: 13.5px;
+  }
+}
+
+.oet-pack-filter-input:focus {
+  outline: none;
+  border-color: var(--teal);
+  box-shadow: 0 0 0 3px rgba(13, 115, 106, 0.14);
+}
+
+.oet-pack-filter-count {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--teal-dark);
+}
+
+.oet-pack-empty {
+  padding: 12px 10px;
+  text-align: center;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface-soft, #f8fafc);
+}
+
+.paywall-method-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--surface-subtle, #f1f5f9);
+  border: 1px solid var(--line);
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.paywall-method-tab {
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 8px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  white-space: normal;
+  word-break: break-word;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.paywall-method-tab.active {
+  background: #ffffff;
+  color: #0f766e;
+  border-color: #99f6e4;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.paywall-affiliate-badge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.paywall-affiliate-note {
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft, #f8fafc);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" />
   <title>Syfour Prep — Beta Cohort Analytics</title>
-  <link rel="stylesheet" href="/assets/styles.css?v=v2-live-3" />
+  <link rel="stylesheet" href="/assets/styles.css?v=phase1-live-1" />
   <style>
     /* Clinical Studio 2.0 Admin v2 Extensions + Mobile <380px Overflow Guard */
     .main-wrap, .grid-2 > *, .grid-4 > *, .card, .subtest-card, .card-soft {
@@ -254,6 +254,40 @@
       color: var(--ink);
       box-shadow: var(--shadow-xs);
     }
+    .aff-form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+      min-width: 0;
+    }
+    .aff-form-grid > div {
+      min-width: 0;
+    }
+    .aff-checkbox-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      min-height: 34px;
+      cursor: pointer;
+    }
+    .aff-payout-inline {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .aff-payout-ref-input {
+      min-width: 0;
+      flex: 1 1 115px;
+      max-width: 165px;
+      min-height: 32px;
+      padding: 4px 8px;
+      font-size: 12px;
+    }
   </style>
 </head>
 <body>
@@ -283,6 +317,96 @@
     <div id="admin-alert"></div>
     <div class="grid-4" id="kpi-grid" style="margin-bottom:12px;"></div>
     <div class="admin-kpi-sub" id="kpi-tel-grid"></div>
+
+    <!-- Concierge Billing: Pending Payment Intents (Strict Full-Admin Activation) -->
+    <div class="card admin-section-gap" id="pending-intents-card">
+      <div class="row-between" style="flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <div>
+          <h2 class="section-title" style="margin:0;">Pending Payment Intents (90-Day Pass &amp; Top-Up Pack)</h2>
+          <div class="muted small">1-click activation after verifying Fonepay / eSewa / Khalti screenshot on WhatsApp (+977 970-1338341) or Stripe USD checkout. Requires full <code>OET_ADMIN_SECRET</code>.</div>
+        </div>
+        <span class="pill neutral" id="pending-intents-badge">0 pending</span>
+      </div>
+      <div id="pending-intents-status"></div>
+      <div class="table-wrap" id="pending-intents-table"></div>
+    </div>
+
+    <!-- Active Passes & Refunds (Strict Full-Admin Refund & Clawback Controls) -->
+    <div class="card admin-section-gap" id="active-entitlements-card">
+      <div class="row-between" style="flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <div>
+          <h2 class="section-title" style="margin:0;">Active Passes &amp; Refunds</h2>
+          <div class="muted small">Inspect active 90-Day Passes &amp; Top-Ups, affiliate commission hold status, and issue refunds. Requires full <code>OET_ADMIN_SECRET</code>.</div>
+        </div>
+        <span class="pill neutral" id="active-entitlements-badge">0 passes</span>
+      </div>
+      <div id="active-entitlements-status"></div>
+      <div class="table-wrap" id="active-entitlements-table"></div>
+    </div>
+
+    <!-- Consultancy Affiliates & 14-Day Hold Payouts (Strict Full-Admin) -->
+    <div class="card admin-section-gap" id="affiliates-card">
+      <div class="row-between" style="flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <div>
+          <h2 class="section-title" style="margin:0;">Consultancy Affiliates &amp; 14-Day Hold Payouts</h2>
+          <div class="muted small">Manage partner <code>?ref=CODE</code> referral codes, 20% commission tiers, 14-day refund holds, and payouts. Requires full <code>OET_ADMIN_SECRET</code>.</div>
+        </div>
+        <span class="pill neutral" id="affiliates-badge">0 affiliates</span>
+      </div>
+      <div id="affiliates-status"></div>
+      <form id="affiliate-upsert-form" class="card-soft" style="margin-bottom:12px; padding:12px;">
+        <div class="aff-form-grid">
+          <div>
+            <label class="field-label" for="aff-code-input">Affiliate Code</label>
+            <input type="text" id="aff-code-input" class="input-area input-compact" placeholder="e.g. KTM_NURSES" maxlength="32" required />
+          </div>
+          <div>
+            <label class="field-label" for="aff-name-input">Consultancy Name</label>
+            <input type="text" id="aff-name-input" class="input-area input-compact" placeholder="e.g. Kathmandu OET Center" required />
+          </div>
+          <div>
+            <label class="field-label" for="aff-phone-input">Contact Phone</label>
+            <input type="text" id="aff-phone-input" class="input-area input-compact" placeholder="+977 98XXXXXXXX" required />
+          </div>
+          <div>
+            <label class="field-label" for="aff-email-input">Contact Email</label>
+            <input type="email" id="aff-email-input" class="input-area input-compact" placeholder="partner@consultancy.com" />
+          </div>
+          <div>
+            <label class="field-label" for="aff-pct-input">Commission %</label>
+            <input type="number" id="aff-pct-input" class="input-area input-compact" min="0" max="50" step="1" value="20" required />
+          </div>
+          <div>
+            <label class="field-label" for="aff-payout-input">Payout Account (eSewa / Bank)</label>
+            <input type="text" id="aff-payout-input" class="input-area input-compact" placeholder="eSewa ID or Bank A/C" />
+          </div>
+        </div>
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <label class="aff-checkbox-row" for="aff-active-input">
+            <input type="checkbox" id="aff-active-input" checked />
+            <span>Active partner code</span>
+          </label>
+          <div class="row" style="gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" id="btn-reset-affiliate-form">Clear</button>
+            <button type="submit" class="btn btn-primary btn-sm" id="btn-save-affiliate">Save Affiliate</button>
+          </div>
+        </div>
+      </form>
+      <div class="table-wrap" id="affiliates-table"></div>
+    </div>
+
+    <!-- Human OET Tutor Letter Audits (Strict Full-Admin Review & Delivery) -->
+    <div class="card admin-section-gap" id="tutor-audits-card">
+      <div class="row-between" style="flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <div>
+          <h2 class="section-title" style="margin:0;">Human OET Tutor Letter Audits</h2>
+          <div class="muted small">Inspect submitted Nursing letters, case notes, and AI 6-criteria breakdowns, then deliver examiner scores &amp; feedback. Restricted to full <code>OET_ADMIN_SECRET</code>.</div>
+        </div>
+        <span class="pill neutral" id="tutor-audits-badge">0 audits</span>
+      </div>
+      <div id="tutor-audits-status"></div>
+      <div class="table-wrap" id="tutor-audits-table"></div>
+    </div>
 
     <!-- Daily Conversion & ?flow= Campaign Funnel -->
     <div class="card admin-section-gap" id="funnel-card">
@@ -423,6 +547,23 @@
     </div>
   </div>
 
+  <!-- Human Tutor Audit Review & Delivery Modal (#adminTutorAuditModal) -->
+  <div class="modal-backdrop" id="adminTutorAuditModal" aria-hidden="true">
+    <div class="modal-card admin-modal-xl" role="dialog" aria-modal="true" aria-labelledby="adminTutorAuditTitle">
+      <div class="modal-head">
+        <div style="min-width:0;">
+          <div class="meta-eyebrow" id="adminTutorAuditKicker">Human Tutor Letter Audit</div>
+          <h3 style="margin:2px 0 0; font-size:17px; font-family:var(--font-display);" id="adminTutorAuditTitle">Review Candidate Letter</h3>
+        </div>
+        <button class="icon-btn" id="btnCloseAdminTutorAudit" type="button" aria-label="Close tutor audit review">&times;</button>
+      </div>
+      <div class="modal-body" id="adminTutorAuditBody"></div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline btn-sm" id="btnDoneAdminTutorAudit" style="margin-left:auto;">Close</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Bug Report Flight-Recorder Detail Modal (#adminBugDetailModal) -->
   <div class="modal-backdrop" id="adminBugDetailModal" aria-hidden="true">
     <div class="modal-card admin-modal-xl" role="dialog" aria-modal="true" aria-labelledby="adminBugDetailTitle">
@@ -440,11 +581,17 @@
     </div>
   </div>
 
-  <script>window.SYFOUR_OET_CONFIG = {"apiBase":"https://ybvgcmikudvsfxnpewwc.supabase.co/functions/v1/oet-prep","audioCdnBase":"https://ybvgcmikudvsfxnpewwc.supabase.co/storage/v1/object/public/oet-prep-audio","appVersion":"v2-live-3"};</script>
+  <script>window.SYFOUR_OET_CONFIG = {"apiBase":"https://ybvgcmikudvsfxnpewwc.supabase.co/functions/v1/oet-prep","audioCdnBase":"https://ybvgcmikudvsfxnpewwc.supabase.co/storage/v1/object/public/oet-prep-audio","appVersion":"phase1-live-1"};</script>
   <script type="module">
     const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
     let lastData = null;
     let lastTelemetry = null;
+    let lastTutorAudits = [];
+    let tutorAuditsForbidden = false;
+    let lastAffiliates = [];
+    let affiliatesForbidden = false;
+    let lastRefundStatusHtml = "";
+    let lastAffiliateStatusHtml = "";
     let normalizedBugs = [];
     let allSignals = [];
     let activeFunnelTab = "flow";
@@ -527,10 +674,12 @@
       const alertEl = document.getElementById("admin-alert");
       alertEl.innerHTML = "";
       try {
-        const [overviewRes, telData] = await Promise.all([
+        const [overviewRes, auditsRes, affiliatesRes] = await Promise.all([
           fetch(`${API_BASE}/api/v1/admin/overview`, { headers: authHeaders() }),
-          fetchJsonOptional("/api/v1/admin/telemetry")
+          fetch(`${API_BASE}/api/v1/admin/tutor-audits`, { headers: authHeaders() }).catch(() => null),
+          fetch(`${API_BASE}/api/v1/admin/affiliates`, { headers: authHeaders() }).catch(() => null)
         ]);
+        const telData = null;
         const data = await overviewRes.json().catch(() => ({}));
         if (!overviewRes.ok) {
           const msg = data.message || `HTTP ${overviewRes.status}`;
@@ -555,6 +704,30 @@
             return;
           }
           throw new Error(msg);
+        }
+        tutorAuditsForbidden = false;
+        lastTutorAudits = [];
+        if (auditsRes) {
+          if (auditsRes.status === 403) {
+            tutorAuditsForbidden = true;
+          } else if (auditsRes.ok) {
+            const auJson = await auditsRes.json().catch(() => ({}));
+            lastTutorAudits = Array.isArray(auJson.audits) ? auJson.audits : [];
+          }
+        }
+        affiliatesForbidden = false;
+        lastAffiliates = [];
+        if (affiliatesRes) {
+          if (affiliatesRes.status === 403) {
+            affiliatesForbidden = true;
+          } else if (affiliatesRes.ok) {
+            const affJson = await affiliatesRes.json().catch(() => ({}));
+            lastAffiliates = Array.isArray(affJson.affiliates)
+              ? affJson.affiliates
+              : Array.isArray(affJson)
+                ? affJson
+                : [];
+          }
         }
         lastData = data;
         lastTelemetry = telData || data.telemetry || null;
@@ -818,6 +991,10 @@
         </div>
       `;
 
+      renderPendingIntents(d);
+      renderActiveEntitlements(d);
+      renderAffiliatesPanel();
+      renderTutorAuditsPanel(d);
       renderFunnelPanel(funnelModel);
       renderRootLearningHealth(d, tel);
       renderBugReportsTable();
@@ -951,6 +1128,559 @@
 
       studentsEl.querySelectorAll("[data-inspect-id]").forEach((btn) => {
         btn.addEventListener("click", () => inspectStudent(btn.dataset.inspectId));
+      });
+    }
+
+    function formatEntitlementAmount(it) {
+      const currency = String(it?.currency || "").toUpperCase();
+      const rail = String(it?.rail || it?.paymentRail || "").toLowerCase();
+      const rawUsdCents = it?.amountUsdCents ?? it?.amountCents ?? null;
+      const hasUsdCents = rawUsdCents != null && Number.isFinite(Number(rawUsdCents)) && Number(rawUsdCents) > 0;
+      const hasUsd = it?.amountUsd != null && Number.isFinite(Number(it.amountUsd)) && Number(it.amountUsd) > 0;
+      const isUsd = currency === "USD" || rail === "stripe" || hasUsd || hasUsdCents;
+      const npr = Number(it?.amountNpr || 0);
+      if (isUsd) {
+        const usdVal = hasUsd
+          ? Number(it.amountUsd)
+          : hasUsdCents
+            ? Number(rawUsdCents) / 100
+            : (it?.planId === "oet-topup-pack" ? 9 : 49);
+        const usdStr = Number.isInteger(usdVal) ? String(usdVal) : usdVal.toFixed(2);
+        return `<strong>$${esc(usdStr)} USD</strong>${npr > 0 ? `<div class="muted small">≈ NPR ${npr.toLocaleString("en-US")}</div>` : ""}`;
+      }
+      return `<strong>NPR ${npr.toLocaleString("en-US")}</strong>`;
+    }
+
+    function commissionStatusPill(status) {
+      const s = String(status || "none").toLowerCase();
+      if (!s || s === "none") return `<span class="muted small">—</span>`;
+      const cls =
+        s === "paid" ? "green"
+        : s === "payable" ? "blue"
+        : s === "held_14d" ? "amber"
+        : (s === "void_refunded" || s === "voided" || s === "clawback") ? "red"
+        : "neutral";
+      return `<span class="pill ${cls}">${esc(s)}</span>`;
+    }
+
+    function renderPendingIntents(d) {
+      const intents = Array.isArray(d.pendingIntents) ? d.pendingIntents : [];
+      const badge = document.getElementById("pending-intents-badge");
+      const tableEl = document.getElementById("pending-intents-table");
+      const statusEl = document.getElementById("pending-intents-status");
+      if (badge) badge.textContent = `${intents.length} pending`;
+      if (statusEl) statusEl.innerHTML = "";
+      if (!tableEl) return;
+      if (!intents.length) {
+        tableEl.innerHTML = `<div class="muted small">Zero pending payment intents right now.</div>`;
+        return;
+      }
+      tableEl.innerHTML = `
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Reference</th>
+              <th>Learner</th>
+              <th>Plan</th>
+              <th>Amount</th>
+              <th>Affiliate</th>
+              <th>Rail &amp; Contact</th>
+              <th>Requested</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${intents.map((it) => {
+              const affCode = it.affiliateCode || it.affiliate_code || "";
+              return `
+              <tr>
+                <td><code>${esc(it.referenceCode)}</code></td>
+                <td class="small">
+                  <strong>${esc(it.studentName || it.studentId)}</strong>
+                  <div class="muted"><code>${esc(it.studentId)}</code></div>
+                </td>
+                <td><span class="pill ${it.planId === "oet-topup-pack" ? "amber" : "blue"}">${esc(it.planId)}</span></td>
+                <td class="tabular">${formatEntitlementAmount(it)}</td>
+                <td>${affCode ? `<span class="pill">${esc(affCode)}</span>` : `<span class="muted small">—</span>`}</td>
+                <td class="small">${esc(String(it.rail || it.paymentRail || "fonepay").toUpperCase())}${it.contact ? `<div class="muted">${esc(it.contact)}</div>` : ""}</td>
+                <td class="muted small tabular">${esc(shortTime(it.createdAt))}</td>
+                <td><button type="button" class="btn btn-primary btn-sm" data-activate-ref="${esc(it.referenceCode)}">Activate Pass</button></td>
+              </tr>
+            `;
+            }).join("")}
+          </tbody>
+        </table>
+      `;
+      tableEl.querySelectorAll("[data-activate-ref]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const refCode = btn.getAttribute("data-activate-ref");
+          if (!refCode) return;
+          btn.disabled = true;
+          btn.textContent = "Activating…";
+          if (statusEl) statusEl.innerHTML = "";
+          try {
+            const res = await fetch(`${API_BASE}/api/v1/admin/billing/activate`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", ...authHeaders() },
+              body: JSON.stringify({ referenceCode: refCode })
+            });
+            const body = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              if (res.status === 403 && body.error === "qa_forbidden") {
+                if (statusEl) statusEl.innerHTML = `<div class="alert alert-amber small">Read-only QA mode: full <code>OET_ADMIN_SECRET</code> is required to activate passes.</div>`;
+              } else {
+                if (statusEl) statusEl.innerHTML = `<div class="alert alert-red small">${esc(body.message || body.error || `HTTP ${res.status}`)}</div>`;
+              }
+              btn.disabled = false;
+              btn.textContent = "Activate Pass";
+              return;
+            }
+            if (statusEl) {
+              statusEl.innerHTML = `<div class="alert alert-green small">Activated <code>${esc(refCode)}</code> cleanly!</div>`;
+            }
+            load();
+          } catch (err) {
+            if (statusEl) statusEl.innerHTML = `<div class="alert alert-red small">${esc(err.message)}</div>`;
+            btn.disabled = false;
+            btn.textContent = "Activate Pass";
+          }
+        });
+      });
+    }
+
+    function renderActiveEntitlements(d) {
+      const ents = Array.isArray(d.activeEntitlements) ? d.activeEntitlements : [];
+      const badge = document.getElementById("active-entitlements-badge");
+      const statusEl = document.getElementById("active-entitlements-status");
+      const tableEl = document.getElementById("active-entitlements-table");
+      if (badge) badge.textContent = `${ents.length} pass${ents.length === 1 ? "" : "es"}`;
+      if (statusEl) statusEl.innerHTML = lastRefundStatusHtml;
+      if (!tableEl) return;
+      if (!ents.length) {
+        tableEl.innerHTML = `<div class="muted small">No active or recently issued passes found.</div>`;
+        return;
+      }
+      tableEl.innerHTML = `
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Reference</th>
+              <th>Student</th>
+              <th>Plan &amp; Status</th>
+              <th>Amount</th>
+              <th>Affiliate &amp; Commission</th>
+              <th>Pass Window</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${ents.map((ent) => {
+              const affCode = ent.affiliateCode || ent.affiliate_code || "";
+              const commStatus = ent.commissionStatus || ent.commission_status || "none";
+              const commNpr = ent.commissionNpr ?? ent.commission_npr ?? null;
+              const entStatus = String(ent.status || "active");
+              const statusCls =
+                entStatus === "active" ? "green"
+                : entStatus === "refunded" ? "red"
+                : entStatus === "applied" ? "blue"
+                : "neutral";
+              return `
+                <tr>
+                  <td>
+                    <code>${esc(ent.referenceCode)}</code>
+                    ${ent.rail || ent.paymentRail ? `<div class="muted small">${esc(String(ent.rail || ent.paymentRail).toUpperCase())}</div>` : ""}
+                  </td>
+                  <td class="small">
+                    <strong>${esc(ent.studentName || ent.studentId)}</strong>
+                    <div class="muted"><code>${esc(ent.studentId)}</code></div>
+                  </td>
+                  <td>
+                    <span class="pill ${ent.planId === "oet-topup-pack" ? "amber" : "blue"}">${esc(ent.planId)}</span>
+                    <span class="pill ${statusCls}" style="margin-left:4px;">${esc(entStatus)}</span>
+                  </td>
+                  <td class="tabular">${formatEntitlementAmount(ent)}</td>
+                  <td class="small">
+                    <div>${affCode ? `<span class="pill">${esc(affCode)}</span>` : `<span class="muted">Direct</span>`}</div>
+                    <div style="margin-top:4px;">
+                      ${commissionStatusPill(commStatus)}
+                      ${commNpr != null && Number(commNpr) > 0 ? `<span class="muted tabular" style="margin-left:4px;">NPR ${Number(commNpr).toLocaleString("en-US")}</span>` : ""}
+                    </div>
+                  </td>
+                  <td class="muted small tabular">
+                    <div>Start: ${esc(shortTime(ent.startsAt))}</div>
+                    <div>Exp: ${esc(shortTime(ent.expiresAt))}</div>
+                  </td>
+                  <td>
+                    ${entStatus === "active"
+                      ? `<button type="button" class="btn btn-outline btn-sm" data-refund-ref="${esc(ent.referenceCode)}">Refund Pass</button>`
+                      : `<span class="pill ${statusCls}">${esc(entStatus)}</span>`}
+                  </td>
+                </tr>
+              `;
+            }).join("")}
+          </tbody>
+        </table>
+      `;
+
+      tableEl.querySelectorAll("[data-refund-ref]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const refCode = btn.getAttribute("data-refund-ref");
+          if (!refCode) return;
+          btn.disabled = true;
+          btn.textContent = "Refunding…";
+          if (statusEl) statusEl.innerHTML = "";
+          try {
+            const res = await fetch(`${API_BASE}/api/v1/admin/billing/refund`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", ...authHeaders() },
+              body: JSON.stringify({ referenceCode: refCode })
+            });
+            const body = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              if (res.status === 403 && body.error === "qa_forbidden") {
+                lastRefundStatusHtml = `<div class="alert alert-amber small">Read-only QA mode: full <code>OET_ADMIN_SECRET</code> is required to refund passes.</div>`;
+              } else {
+                lastRefundStatusHtml = `<div class="alert alert-red small">${esc(body.message || body.error || `HTTP ${res.status}`)}</div>`;
+              }
+              if (statusEl) statusEl.innerHTML = lastRefundStatusHtml;
+              btn.disabled = false;
+              btn.textContent = "Refund Pass";
+              return;
+            }
+            const alreadyPaid = Boolean(body.commissionAlreadyPaid || body.entitlement?.commissionAlreadyPaid);
+            const nextCommStatus = body.entitlement?.commissionStatus || body.commissionStatus || "";
+            if (alreadyPaid) {
+              lastRefundStatusHtml = `<div class="alert alert-amber small"><strong>Refunded <code>${esc(refCode)}</code> — Warning: Affiliate commission was already paid out!</strong> Reconcile clawback manually with the consultancy partner.</div>`;
+            } else {
+              lastRefundStatusHtml = `<div class="alert alert-green small">Refunded <code>${esc(refCode)}</code> cleanly${nextCommStatus ? ` (commission: <code>${esc(nextCommStatus)}</code>)` : ""}.</div>`;
+            }
+            load();
+          } catch (err) {
+            lastRefundStatusHtml = `<div class="alert alert-red small">${esc(err.message)}</div>`;
+            if (statusEl) statusEl.innerHTML = lastRefundStatusHtml;
+            btn.disabled = false;
+            btn.textContent = "Refund Pass";
+          }
+        });
+      });
+    }
+
+    function resetAffiliateForm() {
+      const codeEl = document.getElementById("aff-code-input");
+      const nameEl = document.getElementById("aff-name-input");
+      const phoneEl = document.getElementById("aff-phone-input");
+      const emailEl = document.getElementById("aff-email-input");
+      const pctEl = document.getElementById("aff-pct-input");
+      const payoutEl = document.getElementById("aff-payout-input");
+      const activeEl = document.getElementById("aff-active-input");
+      if (codeEl) codeEl.value = "";
+      if (nameEl) nameEl.value = "";
+      if (phoneEl) phoneEl.value = "";
+      if (emailEl) emailEl.value = "";
+      if (pctEl) pctEl.value = "20";
+      if (payoutEl) payoutEl.value = "";
+      if (activeEl) activeEl.checked = true;
+    }
+
+    function renderAffiliatesPanel() {
+      const badge = document.getElementById("affiliates-badge");
+      const statusEl = document.getElementById("affiliates-status");
+      const formEl = document.getElementById("affiliate-upsert-form");
+      const tableEl = document.getElementById("affiliates-table");
+      if (!tableEl) return;
+
+      if (affiliatesForbidden) {
+        if (badge) badge.textContent = "QA restricted";
+        if (formEl) formEl.style.display = "none";
+        if (statusEl) {
+          statusEl.innerHTML = `<div class="alert alert-amber small">Read-only QA mode: consultancy affiliate codes and payout actions require full <code>OET_ADMIN_SECRET</code>.</div>`;
+        }
+        tableEl.innerHTML = `<div class="muted small">Affiliate balances and payout controls are restricted in read-only QA mode.</div>`;
+        return;
+      }
+
+      if (formEl) formEl.style.display = "";
+      if (statusEl) statusEl.innerHTML = lastAffiliateStatusHtml;
+      if (badge) badge.textContent = `${lastAffiliates.length} affiliate${lastAffiliates.length === 1 ? "" : "s"}`;
+
+      if (!lastAffiliates.length) {
+        tableEl.innerHTML = `<div class="muted small">No consultancy affiliates configured yet. Add a partner code above to start tracking <code>?ref=CODE</code> referrals.</div>`;
+        return;
+      }
+
+      tableEl.innerHTML = `
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Code</th>
+              <th>Consultancy</th>
+              <th>Contact Phone</th>
+              <th>Rate</th>
+              <th>Referrals</th>
+              <th>Held (14d)</th>
+              <th>Payable</th>
+              <th>Paid</th>
+              <th>Voided</th>
+              <th>Status</th>
+              <th>Payout Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${lastAffiliates.map((a, idx) => {
+              const name = a.consultancyName || a.consultancy_name || "";
+              const phone = a.contactPhone || a.contact_phone || "—";
+              const email = a.contactEmail || a.contact_email || "";
+              const payoutAcct = a.payoutAccount || a.payout_account || "";
+              const pct = Number(a.commissionPct ?? a.commission_pct ?? 20);
+              const refCount = Number(a.referralCount ?? a.referralsCount ?? a.referral_count ?? 0);
+              const heldNpr = Number(a.heldNpr ?? a.held14dNpr ?? a.heldCommissionNpr ?? a.held_npr ?? 0);
+              const payableNpr = Number(a.payableNpr ?? a.payableCommissionNpr ?? a.payable_npr ?? 0);
+              const paidNpr = Number(a.paidNpr ?? a.paidCommissionNpr ?? a.paid_npr ?? 0);
+              const voidedNpr = Number(a.voidedNpr ?? a.voidedCommissionNpr ?? a.voided_npr ?? 0);
+              const isActive = a.active !== false;
+              return `
+                <tr>
+                  <td><code>${esc(a.code)}</code></td>
+                  <td class="small">
+                    <strong>${esc(name)}</strong>
+                    ${email ? `<div class="muted">${esc(email)}</div>` : ""}
+                    ${payoutAcct ? `<div class="muted">A/C: ${esc(payoutAcct)}</div>` : ""}
+                  </td>
+                  <td class="small tabular">${esc(phone)}</td>
+                  <td class="tabular">${pct}%</td>
+                  <td class="tabular"><strong>${refCount}</strong></td>
+                  <td class="tabular small">NPR ${heldNpr.toLocaleString("en-US")}</td>
+                  <td class="tabular small">${payableNpr > 0 ? `<strong style="color:var(--teal-dark);">NPR ${payableNpr.toLocaleString("en-US")}</strong>` : "NPR 0"}</td>
+                  <td class="tabular small">NPR ${paidNpr.toLocaleString("en-US")}</td>
+                  <td class="tabular small muted">NPR ${voidedNpr.toLocaleString("en-US")}</td>
+                  <td><span class="pill ${isActive ? "green" : "neutral"}">${isActive ? "Active" : "Inactive"}</span></td>
+                  <td>
+                    <div class="aff-payout-inline">
+                      <button type="button" class="btn btn-outline btn-sm" data-edit-aff="${idx}">Edit</button>
+                      ${payableNpr > 0
+                        ? `<input type="text" class="aff-payout-ref-input" data-payout-ref-input="${esc(a.code)}" placeholder="Payout txn ref…" aria-label="Payout reference for ${esc(a.code)}" />` +
+                          `<button type="button" class="btn btn-primary btn-sm" data-mark-paid-code="${esc(a.code)}">Mark Paid</button>`
+                        : `<span class="muted small">Nothing due</span>`}
+                    </div>
+                  </td>
+                </tr>
+              `;
+            }).join("")}
+          </tbody>
+        </table>
+      `;
+
+      tableEl.querySelectorAll("[data-edit-aff]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.getAttribute("data-edit-aff"));
+          const a = lastAffiliates[idx];
+          if (!a) return;
+          const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v ?? ""; };
+          setVal("aff-code-input", a.code || "");
+          setVal("aff-name-input", a.consultancyName || a.consultancy_name || "");
+          setVal("aff-phone-input", a.contactPhone || a.contact_phone || "");
+          setVal("aff-email-input", a.contactEmail || a.contact_email || "");
+          setVal("aff-pct-input", String(a.commissionPct ?? a.commission_pct ?? 20));
+          setVal("aff-payout-input", a.payoutAccount || a.payout_account || "");
+          const actEl = document.getElementById("aff-active-input");
+          if (actEl) actEl.checked = a.active !== false;
+          document.getElementById("aff-code-input")?.focus();
+        });
+      });
+
+      tableEl.querySelectorAll("[data-mark-paid-code]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const code = btn.getAttribute("data-mark-paid-code");
+          if (!code) return;
+          const row = btn.closest(".aff-payout-inline");
+          const refInp = row?.querySelector("[data-payout-ref-input]");
+          const payoutRef = (refInp?.value || "").trim() || `PAYOUT-${new Date().toISOString().slice(0, 10)}`;
+          btn.disabled = true;
+          btn.textContent = "Marking…";
+          if (statusEl) statusEl.innerHTML = "";
+          try {
+            const res = await fetch(`${API_BASE}/api/v1/admin/affiliates/${encodeURIComponent(code)}/mark-paid`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", ...authHeaders() },
+              body: JSON.stringify({ payoutReference: payoutRef })
+            });
+            const body = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              if (res.status === 403 && body.error === "qa_forbidden") {
+                lastAffiliateStatusHtml = `<div class="alert alert-amber small">Read-only QA mode: full <code>OET_ADMIN_SECRET</code> is required to mark affiliate payouts paid.</div>`;
+              } else {
+                lastAffiliateStatusHtml = `<div class="alert alert-red small">${esc(body.message || body.error || `HTTP ${res.status}`)}</div>`;
+              }
+              if (statusEl) statusEl.innerHTML = lastAffiliateStatusHtml;
+              btn.disabled = false;
+              btn.textContent = "Mark Paid";
+              return;
+            }
+            const paidAmt = body.totalPaidNpr ?? body.paidNpr ?? body.amountNpr ?? null;
+            lastAffiliateStatusHtml = `<div class="alert alert-green small">Marked payable commissions for <code>${esc(code)}</code> as paid${paidAmt != null ? ` (NPR ${Number(paidAmt).toLocaleString("en-US")})` : ""} · Ref: <code>${esc(payoutRef)}</code>.</div>`;
+            load();
+          } catch (err) {
+            lastAffiliateStatusHtml = `<div class="alert alert-red small">${esc(err.message)}</div>`;
+            if (statusEl) statusEl.innerHTML = lastAffiliateStatusHtml;
+            btn.disabled = false;
+            btn.textContent = "Mark Paid";
+          }
+        });
+      });
+    }
+
+    const tutorAuditModal = document.getElementById("adminTutorAuditModal");
+    function closeAdminTutorAudit() {
+      tutorAuditModal?.classList.remove("open");
+      tutorAuditModal?.setAttribute("aria-hidden", "true");
+    }
+    document.getElementById("btnCloseAdminTutorAudit")?.addEventListener("click", closeAdminTutorAudit);
+    document.getElementById("btnDoneAdminTutorAudit")?.addEventListener("click", closeAdminTutorAudit);
+    tutorAuditModal?.addEventListener("click", (ev) => {
+      if (ev.target === tutorAuditModal) closeAdminTutorAudit();
+    });
+
+    function openAdminTutorAudit(audit) {
+      const body = document.getElementById("adminTutorAuditBody");
+      const kicker = document.getElementById("adminTutorAuditKicker");
+      const title = document.getElementById("adminTutorAuditTitle");
+      if (!tutorAuditModal || !body || !audit) return;
+
+      if (kicker) kicker.textContent = `${audit.status || "requested"} · ${audit.caseId || ""} · ${shortTime(audit.requestedAt)}`;
+      if (title) title.textContent = `Audit ${audit.id} · ${audit.studentName || audit.studentId}`;
+
+      const criteria = Array.isArray(audit.criteria || audit.aiCriteria) ? (audit.criteria || audit.aiCriteria) : [];
+      const caseNotes = audit.caseNotes || null;
+      const aiScore = audit.attemptScore ?? audit.aiScore ?? null;
+      const aiBand = audit.attemptBand ?? audit.aiBand ?? "";
+
+      body.innerHTML = `
+        <div class="grid-2" style="margin-bottom:14px;">
+          <div class="card-soft">
+            <div class="meta-eyebrow" style="margin-bottom:6px;">Candidate Submitted Letter${audit.bodyWordCount != null ? ` (${audit.bodyWordCount} body words)` : ""}</div>
+            <div class="small" style="white-space:pre-wrap; line-height:1.55; max-height:320px; overflow-y:auto;">${esc(audit.submittedLetter || "(No letter text captured on legacy attempt)")}</div>
+          </div>
+          <div class="card-soft">
+            <div class="meta-eyebrow" style="margin-bottom:6px;">Case Notes &amp; AI 6-Criteria (${aiScore != null ? `${aiScore}/500 · ${esc(aiBand)}` : "—"})</div>
+            ${caseNotes ? `<div class="small" style="margin-bottom:8px;"><strong>${esc(caseNotes.title || audit.caseId)}</strong> — To: ${esc(caseNotes.recipientRole || "")} · Patient: ${esc(caseNotes.patientName || "")}</div>` : ""}
+            ${caseNotes && caseNotes.rawCaseNotesText ? `<details style="margin-bottom:8px;"><summary class="small" style="cursor:pointer;font-weight:700;">View Full Case Notes</summary><div class="small muted" style="white-space:pre-wrap;max-height:180px;overflow-y:auto;margin-top:6px;">${esc(caseNotes.rawCaseNotesText)}</div></details>` : ""}
+            ${audit.strictCapReason ? `<div class="alert alert-red small" style="margin-bottom:8px;"><strong>AI Cap:</strong> ${esc(audit.strictCapReason)}</div>` : ""}
+            ${criteria.length ? `
+              <div class="stack-xs" style="max-height:220px; overflow-y:auto;">
+                ${criteria.map((c) => `<div class="small"><strong>${esc(c.label)}:</strong> ${c.marks}/${c.fullMarks} — <span class="muted">${esc(c.reason || "")}</span></div>`).join("")}
+              </div>
+            ` : `<div class="muted small">AI criteria breakdown unavailable.</div>`}
+          </div>
+        </div>
+        <form id="admin-tutor-complete-form" class="stack-sm">
+          <div>
+            <label class="field-label" for="adminTutorBandInput">Examiner Score / Band</label>
+            <input type="text" id="adminTutorBandInput" class="input-area" placeholder="e.g. Grade B (360/500)" value="${esc(audit.tutorScoreBand || "")}" required />
+          </div>
+          <div>
+            <label class="field-label" for="adminTutorNotesInput">Line-by-Line Examiner Notes</label>
+            <textarea id="adminTutorNotesInput" class="input-area" rows="5" placeholder="Strengths, safety omissions, tone/conciseness edits, and exact Grade B revisions…" required>${esc(audit.tutorNotes || "")}</textarea>
+          </div>
+          <div id="adminTutorFormStatus"></div>
+          <div class="row" style="justify-content:flex-end;">
+            <button type="submit" class="btn btn-primary" id="btnSubmitTutorAudit">${audit.status === "delivered" ? "Update Delivered Audit" : "Deliver Examiner Feedback"}</button>
+          </div>
+        </form>
+      `;
+
+      document.getElementById("admin-tutor-complete-form")?.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const band = (document.getElementById("adminTutorBandInput")?.value || "").trim();
+        const notes = (document.getElementById("adminTutorNotesInput")?.value || "").trim();
+        const stEl = document.getElementById("adminTutorFormStatus");
+        const submitBtn = document.getElementById("btnSubmitTutorAudit");
+        if (!band || !notes) {
+          if (stEl) stEl.innerHTML = `<div class="alert alert-amber small">Enter both examiner score/band and notes.</div>`;
+          return;
+        }
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Saving…"; }
+        try {
+          const res = await fetch(`${API_BASE}/api/v1/admin/tutor-audits/${encodeURIComponent(audit.id)}/complete`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...authHeaders() },
+            body: JSON.stringify({ tutorScoreBand: band, tutorNotes: notes })
+          });
+          const out = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(out.message || out.error || `HTTP ${res.status}`);
+          closeAdminTutorAudit();
+          load();
+        } catch (err) {
+          if (stEl) stEl.innerHTML = `<div class="alert alert-red small">${esc(err.message)}</div>`;
+          if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Deliver Examiner Feedback"; }
+        }
+      });
+
+      tutorAuditModal.classList.add("open");
+      tutorAuditModal.setAttribute("aria-hidden", "false");
+    }
+
+    function renderTutorAuditsPanel(d) {
+      const badge = document.getElementById("tutor-audits-badge");
+      const statusEl = document.getElementById("tutor-audits-status");
+      const tableEl = document.getElementById("tutor-audits-table");
+      if (!tableEl) return;
+
+      const openMeta = Array.isArray(d.openTutorAudits) ? d.openTutorAudits : [];
+      if (tutorAuditsForbidden) {
+        if (badge) badge.textContent = `${openMeta.length} open (QA restricted)`;
+        if (statusEl) {
+          statusEl.innerHTML = `<div class="alert alert-amber small">Read-only QA mode: candidate letters and Human Tutor Audit review require full <code>OET_ADMIN_SECRET</code>.</div>`;
+        }
+        tableEl.innerHTML = openMeta.length
+          ? `<div class="muted small">${openMeta.length} pending audit(s) waiting for examiner review.</div>`
+          : `<div class="muted small">Zero open tutor audits right now.</div>`;
+        return;
+      }
+
+      if (statusEl) statusEl.innerHTML = "";
+      if (badge) badge.textContent = `${lastTutorAudits.length} audit${lastTutorAudits.length === 1 ? "" : "s"}`;
+      if (!lastTutorAudits.length) {
+        tableEl.innerHTML = `<div class="muted small">No Human Tutor Letter Audits requested yet.</div>`;
+        return;
+      }
+
+      tableEl.innerHTML = `
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>Candidate</th>
+              <th>Case / AI Score</th>
+              <th>Requested</th>
+              <th>Examiner Grade</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${lastTutorAudits.map((au, idx) => `
+              <tr>
+                <td><span class="pill ${au.status === "delivered" ? "green" : "amber"}">${esc(au.status)}</span></td>
+                <td class="small">
+                  <strong>${esc(au.studentName || au.studentId)}</strong>
+                  <div class="muted"><code>${esc(au.studentId)}</code></div>
+                </td>
+                <td class="small">
+                  <code>${esc(au.caseId || au.attemptId)}</code>
+                  ${(au.attemptScore ?? au.aiScore) != null ? `<div class="muted tabular">AI: ${au.attemptScore ?? au.aiScore}/500 (${esc(au.attemptBand || au.aiBand || "")})</div>` : ""}
+                </td>
+                <td class="muted small tabular">${esc(shortTime(au.requestedAt))}</td>
+                <td class="small">${esc(au.tutorScoreBand || "—")}</td>
+                <td><button type="button" class="btn btn-outline btn-sm" data-review-audit="${idx}">${au.status === "delivered" ? "View / Edit" : "Review & Deliver"}</button></td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      `;
+      tableEl.querySelectorAll("[data-review-audit]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.getAttribute("data-review-audit"));
+          if (lastTutorAudits[idx]) openAdminTutorAudit(lastTutorAudits[idx]);
+        });
       });
     }
 
@@ -1493,6 +2223,10 @@
     modal.addEventListener("click", (e) => { if (e.target === modal) closeInspector(); });
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
+        if (tutorAuditModal?.classList.contains("open")) {
+          closeAdminTutorAudit();
+          return;
+        }
         if (bugDetailModal?.classList.contains("open")) {
           closeAdminBugDetail();
           return;
@@ -1652,6 +2386,11 @@
         const recordings = collectStudentRecordings(d);
 
         bodyEl.innerHTML = `
+          <div class="row-between" style="flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+            <div id="admin-device-reset-status" class="small muted">Max 2 registered devices per rolling 30 days.</div>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-admin-reset-devices">Reset Registered Devices</button>
+          </div>
+
           <div class="grid-4" style="margin-bottom:14px;">
             <div class="card-soft">
               <div class="muted small">Graded Exams</div>
@@ -1781,6 +2520,41 @@
           }
         `;
 
+        // Wire strict-admin Reset Registered Devices button
+        const resetDevBtn = document.getElementById("btn-admin-reset-devices");
+        const resetDevSt = document.getElementById("admin-device-reset-status");
+        if (resetDevBtn) {
+          resetDevBtn.addEventListener("click", async () => {
+            resetDevBtn.disabled = true;
+            resetDevBtn.textContent = "Resetting…";
+            try {
+              const r = await fetch(`${API_BASE}/api/v1/admin/devices/reset`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", ...authHeaders() },
+                body: JSON.stringify({ studentId: d.learnerId })
+              });
+              const out = await r.json().catch(() => ({}));
+              if (!r.ok) {
+                const msg = r.status === 403 && out.error === "qa_forbidden"
+                  ? "Read-only QA mode: full OET_ADMIN_SECRET required to reset devices."
+                  : (out.message || out.error || `HTTP ${r.status}`);
+                if (resetDevSt) resetDevSt.innerHTML = `<span style="color:var(--red); font-weight:600;">${esc(msg)}</span>`;
+                resetDevBtn.disabled = false;
+                resetDevBtn.textContent = "Reset Registered Devices";
+                return;
+              }
+              if (resetDevSt) {
+                resetDevSt.innerHTML = `<span style="color:var(--green); font-weight:700;">Devices reset (${out.revokedCount ?? 0} revoked). Learner can sign in on up to 2 fresh devices.</span>`;
+              }
+              resetDevBtn.textContent = "Devices Reset ✓";
+            } catch (err) {
+              if (resetDevSt) resetDevSt.innerHTML = `<span style="color:var(--red);">${esc(err.message)}</span>`;
+              resetDevBtn.disabled = false;
+              resetDevBtn.textContent = "Reset Registered Devices";
+            }
+          });
+        }
+
         // Wire signed URL resolution for <audio controls preload="none"> recording players
         bodyEl.querySelectorAll("[data-load-rec]").forEach((btn) => {
           btn.addEventListener("click", async () => {
@@ -1833,13 +2607,85 @@
       });
     });
 
+    document.getElementById("btn-reset-affiliate-form")?.addEventListener("click", resetAffiliateForm);
+
+    document.getElementById("affiliate-upsert-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const statusEl = document.getElementById("affiliates-status");
+      const saveBtn = document.getElementById("btn-save-affiliate");
+      const code = (document.getElementById("aff-code-input")?.value || "").trim().toUpperCase();
+      const consultancyName = (document.getElementById("aff-name-input")?.value || "").trim();
+      const contactPhone = (document.getElementById("aff-phone-input")?.value || "").trim();
+      const contactEmail = (document.getElementById("aff-email-input")?.value || "").trim();
+      const rawPct = (document.getElementById("aff-pct-input")?.value ?? "").trim();
+      const commissionPct = rawPct === "" ? 20 : Number(rawPct);
+      const payoutAccount = (document.getElementById("aff-payout-input")?.value || "").trim();
+      const active = Boolean(document.getElementById("aff-active-input")?.checked);
+
+      if (!/^[A-Z0-9_-]{3,32}$/.test(code) || code.startsWith("SYF-")) {
+        lastAffiliateStatusHtml = `<div class="alert alert-amber small">Partner code must be 3–32 characters (A–Z, 0–9, _ or -) and cannot start with <code>SYF-</code>.</div>`;
+        if (statusEl) statusEl.innerHTML = lastAffiliateStatusHtml;
+        return;
+      }
+      if (!consultancyName || !contactPhone) {
+        lastAffiliateStatusHtml = `<div class="alert alert-amber small">Enter both consultancy name and contact phone.</div>`;
+        if (statusEl) statusEl.innerHTML = lastAffiliateStatusHtml;
+        return;
+      }
+
+      if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.textContent = "Saving…";
+      }
+      try {
+        const res = await fetch(`${API_BASE}/api/v1/admin/affiliates`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...authHeaders() },
+          body: JSON.stringify({
+            code,
+            consultancyName,
+            contactPhone,
+            contactEmail: contactEmail || undefined,
+            commissionPct: Number.isFinite(commissionPct) ? commissionPct : 20,
+            payoutAccount: payoutAccount || undefined,
+            active
+          })
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (res.status === 403 && body.error === "qa_forbidden") {
+            lastAffiliateStatusHtml = `<div class="alert alert-amber small">Read-only QA mode: full <code>OET_ADMIN_SECRET</code> is required to save affiliates.</div>`;
+          } else {
+            lastAffiliateStatusHtml = `<div class="alert alert-red small">${esc(body.message || body.error || `HTTP ${res.status}`)}</div>`;
+          }
+          if (statusEl) statusEl.innerHTML = lastAffiliateStatusHtml;
+          return;
+        }
+        lastAffiliateStatusHtml = `<div class="alert alert-green small">Saved affiliate <code>${esc(code)}</code> (${esc(consultancyName)}) cleanly.</div>`;
+        resetAffiliateForm();
+        load();
+      } catch (err) {
+        lastAffiliateStatusHtml = `<div class="alert alert-red small">${esc(err.message)}</div>`;
+        if (statusEl) statusEl.innerHTML = lastAffiliateStatusHtml;
+      } finally {
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.textContent = "Save Affiliate";
+        }
+      }
+    });
+
     document.getElementById("inspect-lookup-form").addEventListener("submit", (e) => {
       e.preventDefault();
       const val = document.getElementById("inspect-learner-input").value.trim();
       if (val) inspectStudent(val);
     });
 
-    document.getElementById("btn-refresh").addEventListener("click", load);
+    document.getElementById("btn-refresh").addEventListener("click", () => {
+      lastRefundStatusHtml = "";
+      lastAffiliateStatusHtml = "";
+      load();
+    });
     document.getElementById("btn-export").addEventListener("click", () => {
       if (!lastData) return;
       const exported = lastTelemetry ? { ...lastData, telemetry: lastTelemetry } : lastData;
