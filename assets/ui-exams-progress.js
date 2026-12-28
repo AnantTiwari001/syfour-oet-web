@@ -835,6 +835,16 @@
     Object.keys(_signedRecCache).forEach(function (k) { delete _signedRecCache[k]; });
     Object.keys(_pendingStartPayloads).forEach(function (k) { delete _pendingStartPayloads[k]; });
     _mistakesCache = null;
+    try {
+      if (global.localStorage) {
+        var toRemove = [];
+        for (var i = 0; i < global.localStorage.length; i += 1) {
+          var lk = global.localStorage.key(i);
+          if (lk && lk.indexOf(BACKUP_PREFIX) === 0) toRemove.push(lk);
+        }
+        toRemove.forEach(function (lk) { global.localStorage.removeItem(lk); });
+      }
+    } catch (_e) {}
   }
 
   function hasUnsavedActiveExam() {
@@ -1281,6 +1291,10 @@
       if (emptyEl) {
         emptyEl.classList.toggle("hidden", !(q && visibleCount === 0));
       }
+      var startBtn = cardEl.querySelector("[data-start-exam]");
+      if (startBtn) {
+        startBtn.disabled = Boolean(q && visibleCount === 0);
+      }
     }
 
     rootEl.querySelectorAll("[data-pack-filter]").forEach(function (inp) {
@@ -1561,9 +1575,10 @@
     }
     var els = getExamOverlayEls(ctx);
     var phase1 = isPhase1(ctx);
+    var runSessionId = "instant-paper-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
 
     _exam = {
-      sessionId: "instant-paper",
+      sessionId: runSessionId,
       subtest: "writing",
       mode: "practice",
       phaseId: "ocr_upload",
@@ -1573,7 +1588,7 @@
     };
 
     ensureFullWritingCatalog(ctx).then(function (fullCat) {
-      if (!isActiveExam("instant-paper")) return;
+      if (!isActiveExam(runSessionId)) return;
       var allCases = Array.isArray(fullCat && fullCat.writingCases) ? fullCat.writingCases : [];
       var cases = phase1 ? allCases.filter(function (c) { return c.profession === "nursing"; }) : allCases;
       if (!cases.length) cases = allCases;
@@ -1704,11 +1719,13 @@
             var batch = files.slice(0, slots);
             Promise.all(batch.map(downscaleImageFileToJpeg))
               .then(function (encoded) {
+                if (!isActiveExam(runSessionId)) return;
                 photos = photos.concat(encoded).slice(0, 2);
                 ocrState.error = null;
                 renderInstant();
               })
               .catch(function (err) {
+                if (!isActiveExam(runSessionId)) return;
                 ocrState.error = (err && err.message) || "Could not process photo.";
                 renderInstant();
               });
@@ -1729,7 +1746,7 @@
                 images: photos.map(function (p) { return { mimeType: p.mimeType, dataBase64: p.dataBase64 }; })
               }
             }).then(function (res) {
-              if (!isActiveExam("instant-paper")) return;
+              if (!isActiveExam(runSessionId)) return;
               ocrState.busy = false;
               ocrState.extracted = true;
               ocrState.wordCount = Number(res.wordCount || 0);
@@ -1738,7 +1755,7 @@
               draft = String(res.transcript || "");
               renderInstant();
             }).catch(function (err) {
-              if (!isActiveExam("instant-paper")) return;
+              if (!isActiveExam(runSessionId)) return;
               ocrState.busy = false;
               if (err && (err.handledPaywall || err.handledAuthPrompt || err.handledDeviceLimit)) {
                 renderInstant();
@@ -1778,7 +1795,7 @@
                 inputMode: "handwritten_ocr"
               }
             }).then(function (res) {
-              if (!isActiveExam("instant-paper")) return;
+              if (!isActiveExam(runSessionId)) return;
               var merged = Object.assign({}, res, {
                 subtest: "writing",
                 mode: "practice",
@@ -1786,7 +1803,7 @@
               });
               completeExamSubmission(merged, "Instant Paper Letter — " + selectedCase.title, "writing", "practice", ctx);
             }).catch(function (err) {
-              if (!isActiveExam("instant-paper")) return;
+              if (!isActiveExam(runSessionId)) return;
               if (err && (err.handledPaywall || err.handledAuthPrompt || err.handledDeviceLimit)) {
                 draft = text;
                 renderInstant();
@@ -1800,7 +1817,7 @@
 
       renderInstant();
     }).catch(function (err) {
-      if (!isActiveExam("instant-paper")) return;
+      if (!isActiveExam(runSessionId)) return;
       renderRunnerError("Could Not Open Instant Paper Mode", (err && err.message) || "Network error.", ctx);
     });
   }
@@ -1902,9 +1919,13 @@
     if (sBtn && secondaryFn) sBtn.onclick = secondaryFn;
     var eBtn = document.getElementById("oet-err-exit");
     if (eBtn) eBtn.onclick = function () {
+      var errSub = _exam ? _exam.subtest : "";
       if (_exam) _exam.exited = true;
       closeExamOverlay();
-      navigate(ctx, "#/exams");
+      var backHash = isPhase1(ctx) && errSub
+        ? "#/exams?subtest=" + (errSub === "writing" ? "writing" : errSub === "speaking" ? "speaking" : "lr")
+        : "#/exams";
+      navigate(ctx, backHash);
     };
   }
 
@@ -2142,17 +2163,23 @@
         checkedBackup = true;
         var local = readLocalBackup(session.id);
         if (local && local.answers && countNonEmpty(local.answers) > countNonEmpty(answers)) {
-          renderRecoveryBanner(
-            document.getElementById("rd-recovery-host"),
-            "Found " + countNonEmpty(local.answers) + " saved Reading answers locally.",
-            function () {
-              Object.assign(answers, local.answers);
-              initialRemaining = currentRemainingSec;
-              renderPhase();
-              showToast(ctx, "Restored offline Reading answers.", "info");
-            },
-            function () { clearLocalBackup(session.id); }
-          );
+          if (phaseDuration <= 0) {
+            Object.assign(answers, local.answers);
+            updateCount();
+            showToast(ctx, "Recovered offline Reading answers before submission.", "info");
+          } else {
+            renderRecoveryBanner(
+              document.getElementById("rd-recovery-host"),
+              "Found " + countNonEmpty(local.answers) + " saved Reading answers locally.",
+              function () {
+                Object.assign(answers, local.answers);
+                initialRemaining = currentRemainingSec;
+                renderPhase();
+                showToast(ctx, "Restored offline Reading answers.", "info");
+              },
+              function () { clearLocalBackup(session.id); }
+            );
+          }
         }
       }
 
@@ -2239,6 +2266,7 @@
           }
           return null;
         }).finally(function () {
+          if (!isActiveExam(session.id)) return;
           if (_exam) _exam.exited = true;
           closeExamOverlay();
           showToast(ctx, "Reading exam saved — resume anytime from Exam Center or Study Hub.");
@@ -2337,7 +2365,6 @@
     var playedTracks = new Set(data.playedTracks || []);
     var phaseIdx = Math.max(0, spec.phases.findIndex(function (p) { return p.id === session.currentPhase; }));
     var initialRemaining = typeof data.remainingPhaseSeconds === "number" ? data.remainingPhaseSeconds : null;
-    var suppressZeroAutoSubmit = false;
     var checkedBackup = false;
     var qOpenedAt = Object.create(null);
     var itemLatencies = Object.create(null);
@@ -2540,17 +2567,23 @@
         checkedBackup = true;
         var local = readLocalBackup(session.id);
         if (local && local.answers && countNonEmpty(local.answers) > countNonEmpty(answers)) {
-          renderRecoveryBanner(
-            document.getElementById("ls-recovery-host"),
-            "Found " + countNonEmpty(local.answers) + " saved Listening answers locally.",
-            function () {
-              Object.assign(answers, local.answers);
-              initialRemaining = currentRemainingSec;
-              renderPhase();
-              showToast(ctx, "Restored offline Listening answers.", "info");
-            },
-            function () { clearLocalBackup(session.id); }
-          );
+          if (phaseDuration <= 0) {
+            Object.assign(answers, local.answers);
+            updateCount();
+            showToast(ctx, "Recovered offline Listening answers before submission.", "info");
+          } else {
+            renderRecoveryBanner(
+              document.getElementById("ls-recovery-host"),
+              "Found " + countNonEmpty(local.answers) + " saved Listening answers locally.",
+              function () {
+                Object.assign(answers, local.answers);
+                initialRemaining = currentRemainingSec;
+                renderPhase();
+                showToast(ctx, "Restored offline Listening answers.", "info");
+              },
+              function () { clearLocalBackup(session.id); }
+            );
+          }
         }
       }
 
@@ -2747,6 +2780,7 @@
           }
           return null;
         }).finally(function () {
+          if (!isActiveExam(session.id)) return;
           if (_exam) _exam.exited = true;
           closeExamOverlay();
           showToast(ctx, "Listening exam saved — resume anytime.");
@@ -3030,12 +3064,14 @@
             var batch = files.slice(0, slots);
             Promise.all(batch.map(downscaleImageFileToJpeg))
               .then(function (encoded) {
+                if (!isActiveExam(session.id)) return;
                 ocrPhotos = ocrPhotos.concat(encoded).slice(0, 2);
                 ocrState.error = null;
                 initialRemaining = currentRemainingSec;
                 renderWriting();
               })
               .catch(function (err) {
+                if (!isActiveExam(session.id)) return;
                 ocrState.error = (err && err.message) || "Could not process photo.";
                 initialRemaining = currentRemainingSec;
                 renderWriting();
@@ -3185,6 +3221,7 @@
             return null;
           })
           .finally(function () {
+            if (!isActiveExam(session.id)) return;
             if (_exam) _exam.exited = true;
             closeExamOverlay();
             showToast(ctx, "Writing draft saved — resume anytime.");
@@ -3900,6 +3937,7 @@
             return null;
           })
           .finally(function () {
+            if (!isActiveExam(session.id)) return;
             if (_exam) _exam.exited = true;
             closeExamOverlay();
             showToast(ctx, "Speaking session saved — resume anytime.");
@@ -4032,6 +4070,7 @@
       syncTurnControlsDisabled();
 
       var enterLive = function () {
+        dismissConfirmModalIfOpen();
         clearExamTimers();
         persistLocal();
         api(ctx, "/api/v1/exams/" + session.id + "/checkpoint", {

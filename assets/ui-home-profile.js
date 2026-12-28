@@ -1513,9 +1513,35 @@
 
     var d = getDash(ctx);
     if (!d || (!d.learnerId && !d.continuousReadiness && !d.studyPlan)) {
+      var phase1Offline = isPhase1(ctx);
       host.innerHTML =
-        '<div class="ohp-wrap"><div class="card"><div class="skeleton" style="height:24px;width:240px;margin-bottom:10px;"></div>' +
-        '<p class="ohp-sub">Loading your clinical readiness hub…</p></div></div>';
+        '<div class="ohp-wrap"><div class="card">' +
+          '<div class="skeleton" style="height:24px;width:240px;margin-bottom:10px;"></div>' +
+          '<p class="ohp-sub">Loading your clinical readiness hub…</p>' +
+          '<div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap;">' +
+            '<button type="button" class="btn btn-primary btn-sm" id="btnHomeRetryDash">Retry Connection</button>' +
+            '<button type="button" class="btn btn-outline btn-sm" id="btnHomeFallbackExams">' + (phase1Offline ? "Open Writing" : "Open Exam Center") + '</button>' +
+          '</div>' +
+        '</div></div>';
+      var retryBtn = document.getElementById("btnHomeRetryDash");
+      if (retryBtn) {
+        retryBtn.onclick = function () {
+          retryBtn.disabled = true;
+          retryBtn.textContent = "Reconnecting…";
+          var refresh = (ctx && typeof ctx.refreshDashboard === "function")
+            ? ctx.refreshDashboard()
+            : (global.OetApp && typeof global.OetApp.refreshDashboard === "function" ? global.OetApp.refreshDashboard() : Promise.resolve());
+          Promise.resolve(refresh).finally(function () {
+            renderHome(host, ctx);
+          });
+        };
+      }
+      var exBtn = document.getElementById("btnHomeFallbackExams");
+      if (exBtn) {
+        exBtn.onclick = function () {
+          goTo(ctx, phase1Offline ? "#/exams?subtest=writing" : "#/exams");
+        };
+      }
       return;
     }
 
@@ -2808,11 +2834,15 @@
       signOutBtn.onclick = async function () {
         signOutBtn.disabled = true;
         try {
-          if (typeof ctx.signOut === "function") await ctx.signOut();
-          else await callApi(ctx, "/api/v1/auth/logout", { method: "POST", body: {} });
-          _profileDraft = null;
-          notifyToast(ctx, "Signed out — switched to Guest mode.", "info");
-          renderProfile(host, ctx);
+          if (typeof ctx.signOut === "function") {
+            _profileDraft = null;
+            await ctx.signOut();
+          } else {
+            await callApi(ctx, "/api/v1/auth/logout", { method: "POST", body: {} });
+            _profileDraft = null;
+            notifyToast(ctx, "Signed out — switched to Guest mode.", "info");
+            renderProfile(host, ctx);
+          }
         } catch (err) {
           signOutBtn.disabled = false;
           notifyToast(ctx, "Sign out failed: " + ((err && err.message) || "retry"), "err");

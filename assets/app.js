@@ -575,7 +575,12 @@
   }
   global.showOetToast = showToast;
 
+  var _cancelActiveConfirm = null;
+
   function showConfirm(opts) {
+    if (typeof _cancelActiveConfirm === "function") {
+      _cancelActiveConfirm();
+    }
     var o = opts && typeof opts === "object" ? opts : {};
     return new Promise(function (resolve) {
       var modal = document.getElementById("confirm-modal");
@@ -597,7 +602,11 @@
         "btn " + (tone === "danger" ? "btn-danger" : tone === "amber" ? "btn-amber" : "btn-primary");
       cancelBtn.textContent = o.cancelText || o.cancelLabel || "Keep Working";
 
-      function finish(ans) {
+      var settled = false;
+      function finish(ans, restoreFocus) {
+        if (settled) return;
+        settled = true;
+        if (_cancelActiveConfirm === cancelSelf) _cancelActiveConfirm = null;
         modal.classList.add("hidden");
         modal.classList.remove("open");
         modal.setAttribute("aria-hidden", "true");
@@ -606,10 +615,15 @@
         if (closeBtn) closeBtn.removeEventListener("click", onCancel);
         modal.removeEventListener("click", onBackdrop);
         document.removeEventListener("keydown", onEsc, true);
-        try {
-          if (prevFocus && typeof prevFocus.focus === "function") prevFocus.focus();
-        } catch (_e) {}
+        if (restoreFocus !== false) {
+          try {
+            if (prevFocus && typeof prevFocus.focus === "function") prevFocus.focus();
+          } catch (_e) {}
+        }
         resolve(ans);
+      }
+      function cancelSelf() {
+        finish(false, false);
       }
       function onOk() {
         finish(true);
@@ -628,6 +642,7 @@
         }
       }
 
+      _cancelActiveConfirm = cancelSelf;
       okBtn.addEventListener("click", onOk);
       cancelBtn.addEventListener("click", onCancel);
       if (closeBtn) closeBtn.addEventListener("click", onCancel);
@@ -1463,6 +1478,7 @@
       }
     }
     saveAuthSession(null);
+    resetAuthModalFields();
     setLearnerId(mintGuestId());
     state.dashboard = null;
     state.lastExamReport = null;
@@ -1479,6 +1495,16 @@
   }
 
   // ---------- Auth Modal DOM Controls ----------
+  function resetAuthModalFields() {
+    _pendingOtpMeta = null;
+    var form = document.getElementById("authEmailForm");
+    if (form && typeof form.reset === "function") form.reset();
+    ["authNameInput", "authEmailInput", "authPasswordInput", "authOtpInput"].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+  }
+
   function setAuthStatus(text, tone) {
     var el = document.getElementById("authStatusLine");
     if (!el) return;
@@ -1531,6 +1557,7 @@
   }
 
   function closeAuthModal(dismissedByUser) {
+    resetAuthModalFields();
     var modal = document.getElementById("authModal");
     if (!modal || modal.classList.contains("hidden")) return;
     modal.classList.add("hidden");
@@ -1745,6 +1772,7 @@
     if (tEl) tEl.textContent = copy.title;
     if (sEl) sEl.textContent = copy.sub;
 
+    resetAuthModalFields();
     setAuthStatus("");
     syncAuthModalStep(o.tab || "signin", false);
     if (o.soft) {
