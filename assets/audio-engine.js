@@ -1721,6 +1721,9 @@
         state.error = String((err && err.message) || "browser_tts_failed");
         emitAudioEvent("play_error", { clipId: state.clipId, detail: state.error }, "media_play_error");
         notifyState();
+        if (activeCallbacks && typeof activeCallbacks.onError === "function") {
+          try { activeCallbacks.onError(err); } catch (_e) {}
+        }
         return { status: "error", error: state.error };
       }
     }

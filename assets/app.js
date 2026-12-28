@@ -1464,6 +1464,7 @@
     }
     saveAuthSession(null);
     setLearnerId(mintGuestId());
+    state.dashboard = null;
     state.lastExamReport = null;
     state.selectedHistoryReport = null;
     state.mistakeDrill = null;
@@ -3367,6 +3368,9 @@
         tone: "amber"
       });
       if (!ok) return false;
+      if (global.OetExamsProgressUI && typeof global.OetExamsProgressUI.closeExamOverlay === "function") {
+        global.OetExamsProgressUI.closeExamOverlay();
+      }
       setExamOverlayVisible(false);
     }
 
@@ -3391,6 +3395,9 @@
   function wireShellNavigation() {
     document.querySelectorAll(".nav-item, .mobile-nav-btn").forEach(function (btn) {
       btn.addEventListener("click", function () {
+        if (!hasUnsavedActiveExam() && global.OetExamsProgressUI && typeof global.OetExamsProgressUI.clearActiveExamReport === "function") {
+          global.OetExamsProgressUI.clearActiveExamReport();
+        }
         if (btn.dataset.hash) {
           navigate(btn.dataset.hash);
           return;

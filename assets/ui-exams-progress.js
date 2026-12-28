@@ -816,13 +816,17 @@
     if (typeof document === "undefined") return;
     var modal = document.getElementById("confirm-modal");
     if (modal && !modal.classList.contains("hidden")) {
-      var cancelBtn = document.getElementById("confirm-cancel");
+      var cancelBtn = document.getElementById("confirm-cancel-btn") || document.getElementById("confirm-cancel");
       if (cancelBtn && typeof cancelBtn.click === "function") {
         cancelBtn.click();
       } else {
         modal.classList.add("hidden");
       }
     }
+  }
+
+  function clearActiveExamReport() {
+    _activeExamReport = null;
   }
 
   function clearUserCaches() {
@@ -842,8 +846,10 @@
     _hashWatcherBound = true;
     global.addEventListener("hashchange", function () {
       var h = String(global.location.hash || "");
-      // Clear any displayed post-exam report on navigation (including Phase 1 subtest tab switches)
-      _activeExamReport = null;
+      // Clear any displayed post-exam report on navigation away from its target hash
+      if (_activeExamReport && (!_activeExamReport.targetHash || h !== _activeExamReport.targetHash)) {
+        _activeExamReport = null;
+      }
       // Do NOT prematurely close an unsaved active exam here: app.js confirms first and invokes closeExamOverlay()
       if (h.indexOf("#/exam/") !== 0 && _exam && (_exam.submitted || _exam.exited)) {
         closeExamOverlay();
@@ -896,6 +902,30 @@
     var rootEl = (ctx && ctx.rootEl) || document.getElementById("view-exams");
     if (!rootEl) return;
 
+    var st = getState(ctx);
+    var rawSubEarly = String((st.routeQuery && st.routeQuery.subtest) || "").toLowerCase();
+    if (!rawSubEarly) {
+      try {
+        var curHEarly = String(global.location.hash || "");
+        var qPosEarly = curHEarly.indexOf("?");
+        if (qPosEarly >= 0) rawSubEarly = String(new URLSearchParams(curHEarly.slice(qPosEarly + 1)).get("subtest") || "").toLowerCase();
+      } catch (_e) {}
+    }
+    var reqSubFilter =
+      rawSubEarly === "writing" ? "writing"
+      : rawSubEarly === "speaking" ? "speaking"
+      : (rawSubEarly === "lr" || rawSubEarly === "reading" || rawSubEarly === "listening") ? "lr"
+      : "";
+    if (_activeExamReport && reqSubFilter) {
+      var repSub = String(_activeExamReport.subtest || "").toLowerCase();
+      var matchesReportSub = reqSubFilter === "lr"
+        ? (repSub === "reading" || repSub === "listening")
+        : (repSub === reqSubFilter);
+      if (!matchesReportSub) {
+        _activeExamReport = null;
+      }
+    }
+
     if (_activeExamReport) {
       renderCompletedReportView(rootEl, _activeExamReport.report, _activeExamReport.label, _activeExamReport.subtest, _activeExamReport.mode, ctx, function () {
         _activeExamReport = null;
@@ -904,7 +934,6 @@
       return;
     }
 
-    var st = getState(ctx);
     var cat = (ctx && ctx.examCatalog) || null;
     var dash = (ctx && ctx.dashboard) || {};
 
@@ -1212,25 +1241,29 @@
       var total = rows.length;
       var visibleCount = 0;
       var selectedStillVisible = false;
-      var firstVisibleRow = null;
+      var firstVisibleOpt = null;
       rows.forEach(function (row) {
         var hay = (row.getAttribute("data-pack-search") || row.textContent || "").toLowerCase();
         var match = !q || hay.indexOf(q) >= 0;
         row.classList.toggle("hidden", !match);
+        var optBtn = row.classList.contains("oet-pack-opt") ? row : row.querySelector(".oet-pack-opt");
         if (match) {
           visibleCount += 1;
-          if (!firstVisibleRow) firstVisibleRow = row;
-          if (row.classList.contains("selected")) selectedStillVisible = true;
+          if (!firstVisibleOpt && optBtn) firstVisibleOpt = optBtn;
+          if (optBtn && optBtn.classList.contains("selected")) selectedStillVisible = true;
         }
       });
-      if (!selectedStillVisible && firstVisibleRow) {
-        var firstPid = firstVisibleRow.getAttribute("data-pack-id");
+      if (!selectedStillVisible && firstVisibleOpt) {
+        var firstPid = firstVisibleOpt.getAttribute("data-pick-val");
         if (firstPid) {
           st.selectedPacks[key] = firstPid;
-          rows.forEach(function (r) {
-            var isSel = r === firstVisibleRow;
-            r.classList.toggle("selected", isSel);
-            r.setAttribute("aria-checked", isSel ? "true" : "false");
+          if (key.indexOf("writing:") === 0) {
+            st.lastPickedWritingCaseId = firstPid;
+          }
+          listEl.querySelectorAll(".oet-pack-opt").forEach(function (btn) {
+            var isSel = btn === firstVisibleOpt;
+            btn.classList.toggle("selected", isSel);
+            btn.setAttribute("aria-checked", isSel ? "true" : "false");
           });
         }
       }
@@ -1540,6 +1573,7 @@
     };
 
     ensureFullWritingCatalog(ctx).then(function (fullCat) {
+      if (!isActiveExam("instant-paper")) return;
       var allCases = Array.isArray(fullCat && fullCat.writingCases) ? fullCat.writingCases : [];
       var cases = phase1 ? allCases.filter(function (c) { return c.profession === "nursing"; }) : allCases;
       if (!cases.length) cases = allCases;
@@ -1766,6 +1800,7 @@
 
       renderInstant();
     }).catch(function (err) {
+      if (!isActiveExam("instant-paper")) return;
       renderRunnerError("Could Not Open Instant Paper Mode", (err && err.message) || "Network error.", ctx);
     });
   }
@@ -1820,19 +1855,26 @@
       else if (subtest === "speaking") startSpeakingRunner(data, ctx);
       else throw new Error("Unsupported subtest: " + subtest);
     }).catch(function (err) {
+      if (String(global.location.hash || "") !== loadHash) return;
       if (err && (err.status === 409 || String(err.message || "").toLowerCase().indexOf("submitted") >= 0)) {
         closeExamOverlay();
         api(ctx, "/api/v1/exams/" + encodeURIComponent(examId) + "/report").then(function (rep) {
+          if (String(global.location.hash || "") !== loadHash) return;
+          var repHash = isPhase1(ctx)
+            ? "#/exams?subtest=" + (rep.subtest === "writing" ? "writing" : rep.subtest === "speaking" ? "speaking" : "lr")
+            : "#/exams";
           _reportCache[examId] = rep;
           _activeExamReport = {
             report: rep,
             label: humanizePackOrAttemptTitle(rep.packId || rep.caseId, rep.subtest, ctx && ctx.examCatalog),
             subtest: rep.subtest,
             mode: rep.mode || "quick",
-            caseId: rep.caseId
+            caseId: rep.caseId,
+            targetHash: repHash
           };
-          navigate(ctx, "#/exams");
+          navigate(ctx, repHash);
         }).catch(function () {
+          if (String(global.location.hash || "") !== loadHash) return;
           navigate(ctx, "#/exams");
         });
         return;
@@ -1920,20 +1962,21 @@
   function completeExamSubmission(report, label, subtest, mode, ctx) {
     if (_exam) _exam.submitted = true;
     _reportCache[report.examId || report.attemptId] = report;
+    var targetHash = isPhase1(ctx)
+      ? "#/exams?subtest=" + (subtest === "writing" ? "writing" : subtest === "speaking" ? "speaking" : "lr")
+      : "#/exams";
     _activeExamReport = {
       report: report,
       label: label,
       subtest: subtest,
       mode: mode,
-      caseId: report.caseId
+      caseId: report.caseId,
+      targetHash: targetHash
     };
     closeExamOverlay();
     if (ctx && typeof ctx.refreshDashboard === "function") {
       Promise.resolve(ctx.refreshDashboard()).catch(function () {});
     }
-    var targetHash = isPhase1(ctx)
-      ? "#/exams?subtest=" + (subtest === "writing" ? "writing" : subtest === "speaking" ? "speaking" : "lr")
-      : "#/exams";
     if (String(global.location.hash || "") === targetHash) {
       renderExamCenter(ctx);
     } else {
@@ -2199,7 +2242,7 @@
           if (_exam) _exam.exited = true;
           closeExamOverlay();
           showToast(ctx, "Reading exam saved — resume anytime from Exam Center or Study Hub.");
-          navigate(ctx, "#/exams");
+          navigate(ctx, isPhase1(ctx) ? "#/exams?subtest=lr" : "#/exams");
         });
       };
 
@@ -2294,6 +2337,7 @@
     var playedTracks = new Set(data.playedTracks || []);
     var phaseIdx = Math.max(0, spec.phases.findIndex(function (p) { return p.id === session.currentPhase; }));
     var initialRemaining = typeof data.remainingPhaseSeconds === "number" ? data.remainingPhaseSeconds : null;
+    var suppressZeroAutoSubmit = false;
     var checkedBackup = false;
     var qOpenedAt = Object.create(null);
     var itemLatencies = Object.create(null);
@@ -2706,7 +2750,7 @@
           if (_exam) _exam.exited = true;
           closeExamOverlay();
           showToast(ctx, "Listening exam saved — resume anytime.");
-          navigate(ctx, "#/exams");
+          navigate(ctx, isPhase1(ctx) ? "#/exams?subtest=lr" : "#/exams");
         });
       };
 
@@ -2808,6 +2852,7 @@
         : "reading_lock";
     var draft = data.savedDraft || "";
     var initialRemaining = typeof data.remainingPhaseSeconds === "number" ? data.remainingPhaseSeconds : null;
+    var suppressZeroAutoSubmit = false;
     var checkedBackup = false;
     var hlSet = new Set();
     var writingStartPerf = performance.now();
@@ -3049,7 +3094,7 @@
         checkedBackup = true;
         var local = readLocalBackup(session.id);
         var localText = String((local && local.draft) || "");
-        if (localText.trim().length > 0 && localText.trim() !== draft.trim() && localText.length > draft.length) {
+        if (localText.trim().length > 0 && localText.trim() !== draft.trim()) {
           if (phaseDuration <= 0) {
             // Auto-hydrate newer offline draft BEFORE expired-timer auto-submit fires
             draft = localText;
@@ -3080,11 +3125,13 @@
           body: { nextPhase: "writing_active" }
         }).then(function () {
           if (!isActiveExam(session.id)) return;
+          suppressZeroAutoSubmit = false;
           currentPhase = "writing_active";
           renderWriting();
         }).catch(function (err) {
           if (!isActiveExam(session.id)) return;
           if (err && err.status === 409) {
+            suppressZeroAutoSubmit = false;
             currentPhase = "writing_active";
             renderWriting();
             return;
@@ -3101,11 +3148,13 @@
           body: { nextPhase: "ocr_upload", draft: draft }
         }).then(function () {
           if (!isActiveExam(session.id)) return;
+          suppressZeroAutoSubmit = false;
           currentPhase = "ocr_upload";
           renderWriting();
         }).catch(function (err) {
           if (!isActiveExam(session.id)) return;
           if (err && err.status === 409) {
+            suppressZeroAutoSubmit = false;
             currentPhase = "ocr_upload";
             renderWriting();
             return;
@@ -3200,6 +3249,7 @@
         }).catch(function (err) {
           if (!isActiveExam(session.id)) return;
           if (err && (err.handledPaywall || err.handledAuthPrompt || err.handledDeviceLimit)) {
+            if (currentRemainingSec <= 0) suppressZeroAutoSubmit = true;
             draft = text;
             initialRemaining = currentRemainingSec;
             renderWriting();
@@ -3213,6 +3263,7 @@
             function () { submitWriting(false); },
             "Return to Editor",
             function () {
+              if (currentRemainingSec <= 0) suppressZeroAutoSubmit = true;
               draft = text;
               initialRemaining = currentRemainingSec;
               renderWriting();
@@ -3253,22 +3304,35 @@
       var pBtn = document.getElementById("wr-pause-btn");
       if (pBtn) pBtn.onclick = saveAndPause;
 
-      startPhaseCountdown(
-        phaseDuration,
-        function (sec) {
-          currentRemainingSec = sec;
-          var ck = document.getElementById("wr-clock");
-          if (ck) {
-            ck.textContent = formatClock(sec);
-            ck.classList.toggle("urgent", sec <= 60);
-          }
-        },
-        function () {
-          if (isLockedPhase) unlockWriting();
-          else if (isPaperMode && !isOcrUpload) enterOcrUploadPhase();
-          else submitWriting(true);
+      if (phaseDuration <= 0 && suppressZeroAutoSubmit) {
+        currentRemainingSec = 0;
+        var expiredCk = document.getElementById("wr-clock");
+        if (expiredCk) {
+          expiredCk.textContent = "00:00";
+          expiredCk.classList.add("urgent");
         }
-      );
+        var expiredAlert = document.getElementById("wr-inline-alert");
+        if (expiredAlert) {
+          expiredAlert.innerHTML = '<div class="alert alert-amber small"><strong>Timer reached 00:00:</strong> Your letter is preserved below. Review or copy your draft, unlock access if prompted, or click <strong>Submit Letter</strong> when ready.</div>';
+        }
+      } else {
+        startPhaseCountdown(
+          phaseDuration,
+          function (sec) {
+            currentRemainingSec = sec;
+            var ck = document.getElementById("wr-clock");
+            if (ck) {
+              ck.textContent = formatClock(sec);
+              ck.classList.toggle("urgent", sec <= 60);
+            }
+          },
+          function () {
+            if (isLockedPhase) unlockWriting();
+            else if (isPaperMode && !isOcrUpload) enterOcrUploadPhase();
+            else submitWriting(true);
+          }
+        );
+      }
 
       if (!isLockedPhase) {
         startSilentAutoSave(function () {
@@ -3839,7 +3903,7 @@
             if (_exam) _exam.exited = true;
             closeExamOverlay();
             showToast(ctx, "Speaking session saved — resume anytime.");
-            navigate(ctx, "#/exams");
+            navigate(ctx, isPhase1(ctx) ? "#/exams?subtest=speaking" : "#/exams");
           });
       };
       var pBtn = document.getElementById("sp-pause-btn");
@@ -3936,7 +4000,8 @@
             }
             if (isRetryableVoiceError(err)) {
               var retryPayload = Object.assign({}, payloadBody);
-              var recoveredText = err && err.body && typeof err.body.recoveredTranscript === "string" ? err.body.recoveredTranscript.trim() : "";
+              var errPayload = err && (err.data || err.body);
+              var recoveredText = errPayload && typeof errPayload.recoveredTranscript === "string" ? errPayload.recoveredTranscript.trim() : "";
               if (recoveredText && !retryPayload.message) {
                 retryPayload.message = recoveredText;
                 delete retryPayload.audioBase64;
@@ -4068,26 +4133,39 @@
         };
       }
 
-      if (phaseRemainingSec > 0 && !pendingRpTransition) {
-        startPhaseCountdown(
-          phaseRemainingSec,
-          function (sec) {
-            phaseRemainingSec = sec;
-            var ck = document.getElementById("sp-clock");
-            if (ck) {
-              ck.textContent = formatClock(sec);
-              ck.classList.toggle("urgent", sec <= 30);
+      if (!pendingRpTransition) {
+        if (phaseRemainingSec > 0) {
+          startPhaseCountdown(
+            phaseRemainingSec,
+            function (sec) {
+              phaseRemainingSec = sec;
+              var ck = document.getElementById("sp-clock");
+              if (ck) {
+                ck.textContent = formatClock(sec);
+                ck.classList.toggle("urgent", sec <= 30);
+              }
+            },
+            function () {
+              if (inPrep) enterLive();
+              else {
+                consultTimeExpired = true;
+                var tb = document.getElementById("sp-timeout-banner");
+                if (tb) tb.innerHTML = '<div class="alert alert-amber small"><strong>Consultation Clock Reached 00:00:</strong> Wrap up with your concise closing summary now.</div>';
+              }
             }
-          },
-          function () {
-            if (inPrep) enterLive();
-            else {
-              consultTimeExpired = true;
-              var tb = document.getElementById("sp-timeout-banner");
-              if (tb) tb.innerHTML = '<div class="alert alert-amber small"><strong>Consultation Clock Reached 00:00:</strong> Wrap up with your concise closing summary now.</div>';
-            }
+          );
+        } else if (inPrep) {
+          enterLive();
+        } else {
+          consultTimeExpired = true;
+          var spCk = document.getElementById("sp-clock");
+          if (spCk) {
+            spCk.textContent = "00:00";
+            spCk.classList.add("urgent");
           }
-        );
+          var spTb = document.getElementById("sp-timeout-banner");
+          if (spTb) spTb.innerHTML = '<div class="alert alert-amber small"><strong>Consultation Clock Reached 00:00:</strong> Wrap up with your concise closing summary now.</div>';
+        }
       }
 
       startSilentAutoSave(function () {
@@ -5703,6 +5781,7 @@
     hasUnsavedActiveExam: hasUnsavedActiveExam,
     cancelSprintVoiceWork: cancelSprintVoiceWork,
     closeExamOverlay: closeExamOverlay,
+    clearActiveExamReport: clearActiveExamReport,
     clearUserCaches: clearUserCaches
   };
 })(typeof window !== "undefined" ? window : globalThis);
