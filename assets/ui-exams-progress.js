@@ -808,6 +808,31 @@
     }
   }
 
+  function isActiveExam(sessionId) {
+    return Boolean(_exam && !_exam.exited && _exam.sessionId === sessionId);
+  }
+
+  function dismissConfirmModalIfOpen() {
+    if (typeof document === "undefined") return;
+    var modal = document.getElementById("confirm-modal");
+    if (modal && !modal.classList.contains("hidden")) {
+      var cancelBtn = document.getElementById("confirm-cancel");
+      if (cancelBtn && typeof cancelBtn.click === "function") {
+        cancelBtn.click();
+      } else {
+        modal.classList.add("hidden");
+      }
+    }
+  }
+
+  function clearUserCaches() {
+    _activeExamReport = null;
+    Object.keys(_reportCache).forEach(function (k) { delete _reportCache[k]; });
+    Object.keys(_signedRecCache).forEach(function (k) { delete _signedRecCache[k]; });
+    Object.keys(_pendingStartPayloads).forEach(function (k) { delete _pendingStartPayloads[k]; });
+    _mistakesCache = null;
+  }
+
   function hasUnsavedActiveExam() {
     return Boolean(_exam && !_exam.submitted && !_exam.exited);
   }
@@ -817,11 +842,11 @@
     _hashWatcherBound = true;
     global.addEventListener("hashchange", function () {
       var h = String(global.location.hash || "");
-      if (h.indexOf("#/exams") !== 0 && h.indexOf("#/exam/") !== 0) {
-        _activeExamReport = null;
-        if (_exam) {
-          closeExamOverlay();
-        }
+      // Clear any displayed post-exam report on navigation (including Phase 1 subtest tab switches)
+      _activeExamReport = null;
+      // Do NOT prematurely close an unsaved active exam here: app.js confirms first and invokes closeExamOverlay()
+      if (h.indexOf("#/exam/") !== 0 && _exam && (_exam.submitted || _exam.exited)) {
+        closeExamOverlay();
       }
       if (h.indexOf("#/progress") !== 0) {
         cancelSprintVoiceWork();
@@ -1186,12 +1211,29 @@
       var rows = listEl.querySelectorAll(".oet-pack-item");
       var total = rows.length;
       var visibleCount = 0;
+      var selectedStillVisible = false;
+      var firstVisibleRow = null;
       rows.forEach(function (row) {
         var hay = (row.getAttribute("data-pack-search") || row.textContent || "").toLowerCase();
         var match = !q || hay.indexOf(q) >= 0;
         row.classList.toggle("hidden", !match);
-        if (match) visibleCount += 1;
+        if (match) {
+          visibleCount += 1;
+          if (!firstVisibleRow) firstVisibleRow = row;
+          if (row.classList.contains("selected")) selectedStillVisible = true;
+        }
       });
+      if (!selectedStillVisible && firstVisibleRow) {
+        var firstPid = firstVisibleRow.getAttribute("data-pack-id");
+        if (firstPid) {
+          st.selectedPacks[key] = firstPid;
+          rows.forEach(function (r) {
+            var isSel = r === firstVisibleRow;
+            r.classList.toggle("selected", isSel);
+            r.setAttribute("aria-checked", isSel ? "true" : "false");
+          });
+        }
+      }
       var countEl = cardEl.querySelector('[data-pack-count="' + key + '"]');
       if (countEl) {
         if (q) {
@@ -1653,6 +1695,7 @@
                 images: photos.map(function (p) { return { mimeType: p.mimeType, dataBase64: p.dataBase64 }; })
               }
             }).then(function (res) {
+              if (!isActiveExam("instant-paper")) return;
               ocrState.busy = false;
               ocrState.extracted = true;
               ocrState.wordCount = Number(res.wordCount || 0);
@@ -1661,6 +1704,7 @@
               draft = String(res.transcript || "");
               renderInstant();
             }).catch(function (err) {
+              if (!isActiveExam("instant-paper")) return;
               ocrState.busy = false;
               if (err && (err.handledPaywall || err.handledAuthPrompt || err.handledDeviceLimit)) {
                 renderInstant();
@@ -1700,6 +1744,7 @@
                 inputMode: "handwritten_ocr"
               }
             }).then(function (res) {
+              if (!isActiveExam("instant-paper")) return;
               var merged = Object.assign({}, res, {
                 subtest: "writing",
                 mode: "practice",
@@ -1707,6 +1752,7 @@
               });
               completeExamSubmission(merged, "Instant Paper Letter — " + selectedCase.title, "writing", "practice", ctx);
             }).catch(function (err) {
+              if (!isActiveExam("instant-paper")) return;
               if (err && (err.handledPaywall || err.handledAuthPrompt || err.handledDeviceLimit)) {
                 draft = text;
                 renderInstant();
@@ -1758,7 +1804,9 @@
       ? Promise.resolve(preloaded)
       : api(ctx, "/api/v1/exams/" + encodeURIComponent(examId));
 
+    var loadHash = String(global.location.hash || "");
     Promise.all([sessionPromise, catPromise]).then(function (results) {
+      if (String(global.location.hash || "") !== loadHash) return;
       var data = results[0];
       if (results[1] && ctx && !ctx.examCatalog) ctx.examCatalog = results[1];
       if (!data || !data.session) {
@@ -1793,20 +1841,23 @@
     });
   }
 
-  function renderRunnerError(title, message, ctx, retryFn) {
+  function renderRunnerError(title, message, ctx, retryFn, secondaryLabel, secondaryFn) {
     var els = getExamOverlayEls(ctx);
     var target = els.stage || ((ctx && ctx.rootEl) || document.getElementById("view-exams"));
     if (!target) return;
     target.innerHTML =
       '<div class="card">' +
         '<div class="alert alert-red"><strong>' + esc(title) + ':</strong> ' + esc(message) + '</div>' +
-        '<div class="row">' +
+        '<div class="row" style="gap:8px;flex-wrap:wrap;">' +
           (retryFn ? '<button type="button" class="btn btn-primary btn-sm" id="oet-err-retry">Retry</button>' : '') +
+          (secondaryFn && secondaryLabel ? '<button type="button" class="btn btn-outline btn-sm" id="oet-err-secondary">' + esc(secondaryLabel) + '</button>' : '') +
           '<button type="button" class="btn btn-outline btn-sm" id="oet-err-exit">Back to Exam Center</button>' +
         '</div>' +
       '</div>';
     var rBtn = document.getElementById("oet-err-retry");
     if (rBtn && retryFn) rBtn.onclick = retryFn;
+    var sBtn = document.getElementById("oet-err-secondary");
+    if (sBtn && secondaryFn) sBtn.onclick = secondaryFn;
     var eBtn = document.getElementById("oet-err-exit");
     if (eBtn) eBtn.onclick = function () {
       if (_exam) _exam.exited = true;
@@ -2104,15 +2155,18 @@
       });
 
       var advanceToPartBC = function () {
+        dismissConfirmModalIfOpen();
         clearExamTimers();
         persistLocal();
         api(ctx, "/api/v1/exams/" + session.id + "/checkpoint", {
           method: "POST",
           body: { nextPhase: "part_bc", answers: answers, itemLatencies: itemLatencies, evidenceId: makeEvidenceId(ctx, "rd_cp") }
         }).then(function () {
+          if (!isActiveExam(session.id)) return;
           phaseIdx = 1;
           renderPhase();
         }).catch(function (err) {
+          if (!isActiveExam(session.id)) return;
           if (err && (err.status === 409)) {
             phaseIdx = 1;
             renderPhase();
@@ -2150,6 +2204,7 @@
       };
 
       var submitReading = function () {
+        dismissConfirmModalIfOpen();
         clearExamTimers();
         if (els.stage) els.stage.innerHTML = '<div class="card"><div class="row"><span class="spinner"></span><span class="muted">Scoring ' + exam.questions.length + ' Reading answers on official 0–500 scale…</span></div></div>';
         if (els.footer) els.footer.innerHTML = "";
@@ -2160,8 +2215,10 @@
           clearLocalBackup(session.id);
           return api(ctx, "/api/v1/exams/" + session.id + "/report").catch(function () { return res; });
         }).then(function (fullRep) {
+          if (!isActiveExam(session.id)) return;
           completeExamSubmission(fullRep, spec.label, "reading", session.mode, ctx);
         }).catch(function (err) {
+          if (!isActiveExam(session.id)) return;
           renderRunnerError("Reading Submission Failed", (err && err.message) || "Please retry.", ctx, submitReading);
         });
       };
@@ -2602,6 +2659,7 @@
       });
 
       var nextPhase = function () {
+        dismissConfirmModalIfOpen();
         clearExamTimers();
         stopExamAudioAndMic();
         persistLocal();
@@ -2610,9 +2668,11 @@
           method: "POST",
           body: { nextPhase: nextP.id, answers: answers, playedTracks: Array.from(playedTracks), itemLatencies: itemLatencies }
         }).then(function () {
+          if (!isActiveExam(session.id)) return;
           phaseIdx += 1;
           renderPhase();
         }).catch(function (err) {
+          if (!isActiveExam(session.id)) return;
           if (err && err.status === 409) {
             phaseIdx += 1;
             renderPhase();
@@ -2651,6 +2711,7 @@
       };
 
       var submitListening = function () {
+        dismissConfirmModalIfOpen();
         clearExamTimers();
         stopExamAudioAndMic();
         if (els.stage) els.stage.innerHTML = '<div class="card"><div class="row"><span class="spinner"></span><span class="muted">Scoring ' + exam.questions.length + ' Listening answers &amp; unlocking transcripts…</span></div></div>';
@@ -2662,8 +2723,10 @@
           clearLocalBackup(session.id);
           return api(ctx, "/api/v1/exams/" + session.id + "/report").catch(function () { return res; });
         }).then(function (fullRep) {
+          if (!isActiveExam(session.id)) return;
           completeExamSubmission(fullRep, spec.label, "listening", session.mode, ctx);
         }).catch(function (err) {
+          if (!isActiveExam(session.id)) return;
           renderRunnerError("Listening Submission Failed", (err && err.message) || "Please retry.", ctx, submitListening);
         });
       };
@@ -2952,6 +3015,7 @@
                 images: ocrPhotos.map(function (p) { return { mimeType: p.mimeType, dataBase64: p.dataBase64 }; })
               }
             }).then(function (res) {
+              if (!isActiveExam(session.id)) return;
               ocrState.busy = false;
               ocrState.extracted = true;
               ocrState.wordCount = Number(res.wordCount || 0);
@@ -2959,9 +3023,15 @@
               ocrState.warning = res.warning || null;
               draft = String(res.transcript || "");
               persistLocal();
+              // Immediately sync OCR transcript to server session draft (non-blocking) so cold reload never loses it
+              api(ctx, "/api/v1/exams/" + session.id + "/checkpoint", {
+                method: "POST",
+                body: { nextPhase: currentPhase, draft: draft }
+              }).catch(function () {});
               initialRemaining = currentRemainingSec;
               renderWriting();
             }).catch(function (err) {
+              if (!isActiveExam(session.id)) return;
               ocrState.busy = false;
               initialRemaining = currentRemainingSec;
               if (err && (err.handledPaywall || err.handledAuthPrompt || err.handledDeviceLimit)) {
@@ -2980,29 +3050,40 @@
         var local = readLocalBackup(session.id);
         var localText = String((local && local.draft) || "");
         if (localText.trim().length > 0 && localText.trim() !== draft.trim() && localText.length > draft.length) {
-          renderRecoveryBanner(
-            document.getElementById("wr-recovery-host"),
-            "Found a newer local draft (" + countLetterBodyWordsClient(localText) + " body words) on this device.",
-            function () {
-              draft = localText;
-              if (editor) editor.value = localText;
-              updateWords();
-              showToast(ctx, "Restored offline Writing draft.");
-            },
-            function () { clearLocalBackup(session.id); }
-          );
+          if (phaseDuration <= 0) {
+            // Auto-hydrate newer offline draft BEFORE expired-timer auto-submit fires
+            draft = localText;
+            if (editor) editor.value = localText;
+            updateWords();
+            showToast(ctx, "Recovered offline Writing draft before submission.");
+          } else {
+            renderRecoveryBanner(
+              document.getElementById("wr-recovery-host"),
+              "Found a newer local draft (" + countLetterBodyWordsClient(localText) + " body words) on this device.",
+              function () {
+                draft = localText;
+                if (editor) editor.value = localText;
+                updateWords();
+                showToast(ctx, "Restored offline Writing draft.");
+              },
+              function () { clearLocalBackup(session.id); }
+            );
+          }
         }
       }
 
       var unlockWriting = function () {
+        dismissConfirmModalIfOpen();
         clearExamTimers();
         api(ctx, "/api/v1/exams/" + session.id + "/checkpoint", {
           method: "POST",
           body: { nextPhase: "writing_active" }
         }).then(function () {
+          if (!isActiveExam(session.id)) return;
           currentPhase = "writing_active";
           renderWriting();
         }).catch(function (err) {
+          if (!isActiveExam(session.id)) return;
           if (err && err.status === 409) {
             currentPhase = "writing_active";
             renderWriting();
@@ -3013,14 +3094,17 @@
       };
 
       var enterOcrUploadPhase = function () {
+        dismissConfirmModalIfOpen();
         clearExamTimers();
         api(ctx, "/api/v1/exams/" + session.id + "/checkpoint", {
           method: "POST",
           body: { nextPhase: "ocr_upload", draft: draft }
         }).then(function () {
+          if (!isActiveExam(session.id)) return;
           currentPhase = "ocr_upload";
           renderWriting();
         }).catch(function (err) {
+          if (!isActiveExam(session.id)) return;
           if (err && err.status === 409) {
             currentPhase = "ocr_upload";
             renderWriting();
@@ -3060,6 +3144,7 @@
       };
 
       var submitWriting = function (fromTimer) {
+        dismissConfirmModalIfOpen();
         var text = String((editor && editor.value) || draft || "").trim();
         if (!text) {
           if (fromTimer && isPaperMode && isOcrUpload) {
@@ -3110,14 +3195,29 @@
             return Object.assign({}, full, res);
           }).catch(function () { return res; });
         }).then(function (merged) {
+          if (!isActiveExam(session.id)) return;
           completeExamSubmission(merged, spec.label, "writing", session.mode, ctx);
         }).catch(function (err) {
+          if (!isActiveExam(session.id)) return;
           if (err && (err.handledPaywall || err.handledAuthPrompt || err.handledDeviceLimit)) {
             draft = text;
+            initialRemaining = currentRemainingSec;
             renderWriting();
             return;
           }
-          renderRunnerError("Writing Grading Failed", (err && err.message) || "Please retry.", ctx, function () { submitWriting(false); });
+          draft = text;
+          renderRunnerError(
+            "Writing Grading Failed",
+            (err && err.message) || "Please retry.",
+            ctx,
+            function () { submitWriting(false); },
+            "Return to Editor",
+            function () {
+              draft = text;
+              initialRemaining = currentRemainingSec;
+              renderWriting();
+            }
+          );
         });
       };
 
@@ -3781,7 +3881,7 @@
 
         api(ctx, "/api/v1/exams/" + session.id + "/speaking-turn", { method: "POST", body: payloadBody })
           .then(function (res) {
-            if (!_exam || _exam.exited) {
+            if (!isActiveExam(session.id)) {
               turnInFlight = false;
               return;
             }
@@ -3798,7 +3898,7 @@
                 return Object.assign({}, res.examReport, full);
               }).catch(function () { return res.examReport; }).then(function (finalReport) {
                 turnInFlight = false;
-                if (!_exam || _exam.exited) return;
+                if (!isActiveExam(session.id)) return;
                 completeExamSubmission(finalReport, spec.label, "speaking", session.mode, ctx);
               });
             }
@@ -3822,27 +3922,33 @@
 
             renderSpeaking();
             playPatientAudioClip(null, res.patientAudio, res.patientReply, function (autoOpen) {
-              if (autoOpen) beginRecordingTurn(sendTurn);
+              if (autoOpen && isActiveExam(session.id)) beginRecordingTurn(sendTurn);
             });
           })
           .catch(function (err) {
             turnInFlight = false;
             if (optBubble) optBubble.remove();
             if (typingBubble) typingBubble.remove();
-            if (!_exam || _exam.exited) return;
+            if (!isActiveExam(session.id)) return;
             syncTurnControlsDisabled();
             if (sendBtn) {
               sendBtn.textContent = "Send Turn (" + (turns[rpIdx] + 1) + "/" + maxTurns + ")";
             }
             if (isRetryableVoiceError(err)) {
+              var retryPayload = Object.assign({}, payloadBody);
+              var recoveredText = err && err.body && typeof err.body.recoveredTranscript === "string" ? err.body.recoveredTranscript.trim() : "";
+              if (recoveredText && !retryPayload.message) {
+                retryPayload.message = recoveredText;
+                delete retryPayload.audioBase64;
+              }
               pendingTurnRetry = {
-                extraBody: payloadBody,
-                optimisticText: optimisticText || "",
-                isAudio: Boolean(payloadBody.audioBase64),
+                extraBody: retryPayload,
+                optimisticText: recoveredText || optimisticText || "",
+                isAudio: Boolean(retryPayload.audioBase64),
                 errorMessage: (err && err.message) || "Connection issue — turn not counted."
               };
-              if (!pendingTurnRetry.isAudio && payloadBody.message && inputEl && !inputEl.value.trim()) {
-                inputEl.value = payloadBody.message;
+              if (!pendingTurnRetry.isAudio && retryPayload.message && inputEl && !inputEl.value.trim()) {
+                inputEl.value = retryPayload.message;
               }
               renderSpeakingRetryBanner();
               setHfState("Turn saved — tap Retry", false);
@@ -3867,12 +3973,14 @@
           method: "POST",
           body: { nextPhase: "rp" + (rpIdx + 1) + "_live", scratchpad: scratchpads[rpIdx] }
         }).then(function () {
+          if (!isActiveExam(session.id)) return;
           inPrep = false;
           renderSpeaking();
           playPatientAudioClip("rp-open-" + card.id, lastPatientAudio, card.patientOpening, function (autoOpen) {
-            if (autoOpen) beginRecordingTurn(sendTurn);
+            if (autoOpen && isActiveExam(session.id)) beginRecordingTurn(sendTurn);
           });
         }).catch(function (err) {
+          if (!isActiveExam(session.id)) return;
           if (err && err.status === 409) {
             inPrep = false;
             renderSpeaking();
@@ -5593,6 +5701,8 @@
     renderExamRunner: renderExamRunner,
     renderProgress: renderProgress,
     hasUnsavedActiveExam: hasUnsavedActiveExam,
-    cancelSprintVoiceWork: cancelSprintVoiceWork
+    cancelSprintVoiceWork: cancelSprintVoiceWork,
+    closeExamOverlay: closeExamOverlay,
+    clearUserCaches: clearUserCaches
   };
 })(typeof window !== "undefined" ? window : globalThis);

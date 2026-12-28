@@ -1597,6 +1597,13 @@
             : [];
 
       if (!global || !("speechSynthesis" in global) || !global.speechSynthesis || lines.length === 0) {
+        state.status = "idle";
+        state.error = "browser_tts_unavailable";
+        emitAudioEvent("play_error", { clipId: state.clipId, detail: "browser_tts_unavailable" }, "media_play_error");
+        notifyState();
+        if (activeCallbacks && typeof activeCallbacks.onError === "function") {
+          try { activeCallbacks.onError(new Error("Browser speech synthesis is unavailable.")); } catch (_e) {}
+        }
         return { status: "error", error: "browser_tts_unavailable" };
       }
 
@@ -1697,13 +1704,16 @@
           if (activeCallbacks && typeof activeCallbacks.onProgress === "function") {
             try { activeCallbacks.onProgress(clamp(elapsedSec / estSec, 0, 0.98), elapsedSec, estSec); } catch (_e) {}
           }
-          if (global.speechSynthesis && global.speechSynthesis.speaking && elapsedSec < estSec + 20) {
-            activeFallbackTimer = setTimeout(poll, 180);
+          var synthActive = Boolean(
+            global.speechSynthesis && (global.speechSynthesis.speaking || global.speechSynthesis.pending)
+          );
+          if ((synthActive || elapsedSec < 0.8) && elapsedSec < estSec + 20) {
+            activeFallbackTimer = setTimeout(poll, 200);
             return;
           }
           finishAll();
         };
-        activeFallbackTimer = setTimeout(poll, 220);
+        activeFallbackTimer = setTimeout(poll, 350);
         return { status: "playing", via: "speechSynthesis" };
       } catch (err) {
         if (myId !== playbackId) return { status: "cancelled" };

@@ -4905,7 +4905,7 @@ select {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 85;
+  z-index: 120;
   background: rgba(15, 23, 42, 0.5);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);

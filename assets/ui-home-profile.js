@@ -1430,7 +1430,7 @@
 
     if (!_sampleProofLoaded) {
       _sampleProofLoaded = true;
-      apiCall(ctx, "/api/v1/sample-proof")
+      callApi(ctx, "/api/v1/sample-proof")
         .then(function (liveProof) {
           if (liveProof && liveProof.id && liveProof.cPlusLetter) {
             var unchanged =
@@ -1438,8 +1438,8 @@
               proofData.cPlusLetter === liveProof.cPlusLetter &&
               proofData.gradeBExcerpt === liveProof.gradeBExcerpt;
             _sampleProofCache = liveProof;
-            if (!unchanged && document.getElementById("homeSampleProofCard") && isPhase1NursingMode(ctx)) {
-              renderPhase1Home(host, ctx, d, reg, cr, bottleneck, inProg, attempts, guest, displayName, flowSlug);
+            if (!unchanged && document.getElementById("homeSampleProofCard") && isPhase1(ctx)) {
+              renderPhase1NursingHome(host, ctx, d);
             }
           }
         })
