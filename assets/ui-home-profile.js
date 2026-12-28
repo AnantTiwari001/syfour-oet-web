@@ -479,6 +479,15 @@
   var _checkReturnFocus = null;
   var _activeCheckState = null;
 
+  function clearProfileSessionState() {
+    if (_profileOtpTimer) {
+      clearInterval(_profileOtpTimer);
+      _profileOtpTimer = null;
+    }
+    _profileOtpState = { step: "form", email: "", password: "", fullName: "", busy: false, error: "", info: "", cooldownLeft: 0 };
+    _profileDraft = null;
+  }
+
   // -------------------------------------------------------------------------
   // 0. Scoped Styles + Utility Helpers
   // -------------------------------------------------------------------------
@@ -1531,15 +1540,19 @@
           var refresh = (ctx && typeof ctx.refreshDashboard === "function")
             ? ctx.refreshDashboard()
             : (global.OetApp && typeof global.OetApp.refreshDashboard === "function" ? global.OetApp.refreshDashboard() : Promise.resolve());
-          Promise.resolve(refresh).finally(function () {
-            renderHome(host, ctx);
-          });
+          Promise.resolve(refresh)
+            .catch(function () {
+              notifyToast(ctx, "Still offline — check your connection and retry.", "err");
+            })
+            .finally(function () {
+              renderHome(host, ctx);
+            });
         };
       }
       var exBtn = document.getElementById("btnHomeFallbackExams");
       if (exBtn) {
         exBtn.onclick = function () {
-          goTo(ctx, phase1Offline ? "#/exams?subtest=writing" : "#/exams");
+          navigateTo(ctx, phase1Offline ? "#/exams?subtest=writing" : "#/exams");
         };
       }
       return;
@@ -2751,9 +2764,12 @@
             ? await ctx.sendEmailOtp(emailVal, meta)
             : await callApi(ctx, "/api/v1/auth/signup", { method: "POST", body: Object.assign({ email: emailVal }, meta) });
           if (signupRes && (signupRes.token || signupRes.access_token || signupRes.accessToken) && !signupRes.requiresOtp && !signupRes.otpRequired) {
-            _profileOtpState = { step: "form", email: "", password: "", fullName: "", busy: false, error: "", info: "", cooldownLeft: 0 };
-            _profileDraft = null;
-            if (typeof ctx.refreshDashboard === "function") await ctx.refreshDashboard().catch(function () {});
+            if (typeof ctx.adoptAuthenticatedSession === "function") {
+              await ctx.adoptAuthenticatedSession(signupRes, emailVal);
+            } else if (typeof ctx.refreshDashboard === "function") {
+              await ctx.refreshDashboard().catch(function () {});
+            }
+            clearProfileSessionState();
             notifyToast(ctx, "Signed in & guest progress saved!", "ok");
             renderProfile(host, ctx);
             return;
@@ -3460,6 +3476,7 @@
     renderHome: renderHome,
     renderOnboarding: renderOnboarding,
     renderProfile: renderProfile,
+    clearProfileSessionState: clearProfileSessionState,
     openKnowledgeDrawer: openKnowledgeDrawer,
     openHeldOutCheckModal: openHeldOutCheckModal,
     formatOetAtHomeLabel: formatOetAtHomeLabel

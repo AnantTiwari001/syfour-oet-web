@@ -2495,6 +2495,15 @@
       return userRecordings.get(recordingId) || null;
     }
 
+    function clearUserSessionData() {
+      try { stopAll(); } catch (_e) {}
+      try { cancelRecording(); } catch (_e) {}
+      var urls = trackedObjectUrls.slice();
+      urls.forEach(function (u) { revokeAudioUrl(u); });
+      userRecordings.clear();
+      clearSinglePlayLocks();
+    }
+
     function isRecording() {
       return Boolean(activeRec && (activeRec.status === "requesting" || activeRec.status === "recording"));
     }
@@ -3169,6 +3178,7 @@
       whenRecordingSettled: whenRecordingSettled,
       getUserRecording: getUserRecording,
       revokeAudioUrl: revokeAudioUrl,
+      clearUserSessionData: clearUserSessionData,
 
       // Telemetry & Diagnostics
       getAudioEvents: getAudioEvents,

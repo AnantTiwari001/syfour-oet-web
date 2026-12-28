@@ -808,8 +808,33 @@
     }
   }
 
+  var _examMountSeq = 0;
+  var _runnerLoadSeq = 0;
+
+  function isActiveExamMount(sessionId, mountId) {
+    return Boolean(
+      _exam &&
+        !_exam.exited &&
+        _exam.sessionId === sessionId &&
+        (mountId === undefined || _exam.mountId === mountId)
+    );
+  }
+
   function isActiveExam(sessionId) {
-    return Boolean(_exam && !_exam.exited && _exam.sessionId === sessionId);
+    return isActiveExamMount(sessionId);
+  }
+
+  function hasLocalAnswerChanges(localAnswers, serverAnswers) {
+    if (!localAnswers || typeof localAnswers !== "object") return false;
+    if (countNonEmpty(localAnswers) === 0) return false;
+    var keys = Object.keys(localAnswers);
+    for (var i = 0; i < keys.length; i += 1) {
+      var k = keys[i];
+      var lv = String(localAnswers[k] || "").trim();
+      var sv = String((serverAnswers && serverAnswers[k]) || "").trim();
+      if (lv !== sv) return true;
+    }
+    return false;
   }
 
   function dismissConfirmModalIfOpen() {
@@ -1857,8 +1882,9 @@
       : api(ctx, "/api/v1/exams/" + encodeURIComponent(examId));
 
     var loadHash = String(global.location.hash || "");
+    var myLoadSeq = ++_runnerLoadSeq;
     Promise.all([sessionPromise, catPromise]).then(function (results) {
-      if (String(global.location.hash || "") !== loadHash) return;
+      if (myLoadSeq !== _runnerLoadSeq || String(global.location.hash || "") !== loadHash) return;
       var data = results[0];
       if (results[1] && ctx && !ctx.examCatalog) ctx.examCatalog = results[1];
       if (!data || !data.session) {
@@ -1872,11 +1898,11 @@
       else if (subtest === "speaking") startSpeakingRunner(data, ctx);
       else throw new Error("Unsupported subtest: " + subtest);
     }).catch(function (err) {
-      if (String(global.location.hash || "") !== loadHash) return;
+      if (myLoadSeq !== _runnerLoadSeq || String(global.location.hash || "") !== loadHash) return;
       if (err && (err.status === 409 || String(err.message || "").toLowerCase().indexOf("submitted") >= 0)) {
         closeExamOverlay();
         api(ctx, "/api/v1/exams/" + encodeURIComponent(examId) + "/report").then(function (rep) {
-          if (String(global.location.hash || "") !== loadHash) return;
+          if (myLoadSeq !== _runnerLoadSeq || String(global.location.hash || "") !== loadHash) return;
           var repHash = isPhase1(ctx)
             ? "#/exams?subtest=" + (rep.subtest === "writing" ? "writing" : rep.subtest === "speaking" ? "speaking" : "lr")
             : "#/exams";
@@ -1891,8 +1917,8 @@
           };
           navigate(ctx, repHash);
         }).catch(function () {
-          if (String(global.location.hash || "") !== loadHash) return;
-          navigate(ctx, "#/exams");
+          if (myLoadSeq !== _runnerLoadSeq || String(global.location.hash || "") !== loadHash) return;
+          navigate(ctx, isPhase1(ctx) ? "#/home" : "#/exams");
         });
         return;
       }
@@ -1922,8 +1948,8 @@
       var errSub = _exam ? _exam.subtest : "";
       if (_exam) _exam.exited = true;
       closeExamOverlay();
-      var backHash = isPhase1(ctx) && errSub
-        ? "#/exams?subtest=" + (errSub === "writing" ? "writing" : errSub === "speaking" ? "speaking" : "lr")
+      var backHash = isPhase1(ctx)
+        ? (errSub ? "#/exams?subtest=" + (errSub === "writing" ? "writing" : errSub === "speaking" ? "speaking" : "lr") : "#/home")
         : "#/exams";
       navigate(ctx, backHash);
     };
@@ -2020,8 +2046,11 @@
     var itemLatencies = Object.create(null);
     var phaseStartPerf = performance.now();
 
+    var myMountId = ++_examMountSeq;
+    var isActiveExam = function (sid) { return isActiveExamMount(sid, myMountId); };
     _exam = {
       sessionId: session.id,
+      mountId: myMountId,
       subtest: "reading",
       mode: session.mode,
       phaseId: spec.phases[phaseIdx].id,
@@ -2162,7 +2191,7 @@
       if (!checkedBackup) {
         checkedBackup = true;
         var local = readLocalBackup(session.id);
-        if (local && local.answers && countNonEmpty(local.answers) > countNonEmpty(answers)) {
+        if (local && hasLocalAnswerChanges(local.answers, answers)) {
           if (phaseDuration <= 0) {
             Object.assign(answers, local.answers);
             updateCount();
@@ -2371,8 +2400,11 @@
     var phaseStartPerf = performance.now();
     var playingTrackId = null;
 
+    var myMountId = ++_examMountSeq;
+    var isActiveExam = function (sid) { return isActiveExamMount(sid, myMountId); };
     _exam = {
       sessionId: session.id,
+      mountId: myMountId,
       subtest: "listening",
       mode: session.mode,
       phaseId: spec.phases[phaseIdx].id,
@@ -2566,7 +2598,7 @@
       if (!checkedBackup) {
         checkedBackup = true;
         var local = readLocalBackup(session.id);
-        if (local && local.answers && countNonEmpty(local.answers) > countNonEmpty(answers)) {
+        if (local && hasLocalAnswerChanges(local.answers, answers)) {
           if (phaseDuration <= 0) {
             Object.assign(answers, local.answers);
             updateCount();
@@ -2893,8 +2925,11 @@
     var ocrPhotos = [];
     var ocrState = { busy: false, extracted: false, wordCount: 0, illegibleCount: 0, warning: null, error: null };
 
+    var myMountId = ++_examMountSeq;
+    var isActiveExam = function (sid) { return isActiveExamMount(sid, myMountId); };
     _exam = {
       sessionId: session.id,
+      mountId: myMountId,
       subtest: "writing",
       mode: session.mode,
       phaseId: currentPhase,
@@ -3415,8 +3450,11 @@
     var activePhaseId = getPhaseSpec().id;
     var phaseRemainingSec = typeof data.remainingPhaseSeconds === "number" ? data.remainingPhaseSeconds : getPhaseSpec().durationSeconds;
 
+    var myMountId = ++_examMountSeq;
+    var isActiveExam = function (sid) { return isActiveExamMount(sid, myMountId); };
     _exam = {
       sessionId: session.id,
+      mountId: myMountId,
       subtest: "speaking",
       mode: session.mode,
       phaseId: activePhaseId,

@@ -1488,6 +1488,12 @@
     if (global.OetExamsProgressUI && typeof global.OetExamsProgressUI.clearUserCaches === "function") {
       global.OetExamsProgressUI.clearUserCaches();
     }
+    if (global.OetHomeProfileUI && typeof global.OetHomeProfileUI.clearProfileSessionState === "function") {
+      global.OetHomeProfileUI.clearProfileSessionState();
+    }
+    if (global.OetAudioEngine && typeof global.OetAudioEngine.clearUserSessionData === "function") {
+      global.OetAudioEngine.clearUserSessionData();
+    }
     await refreshDashboard().catch(function () {});
     syncShellChrome();
     renderCurrentView();
@@ -3481,8 +3487,10 @@
       }
     });
 
+    var _hashChangeSeq = 0;
     global.addEventListener("hashchange", async function () {
       if (_suppressHashChange) return;
+      var mySeq = ++_hashChangeSeq;
       var parsed = parseHashInfo(global.location.hash);
       if (state.view === "exam" && parsed.view !== "exam" && hasUnsavedActiveExam()) {
         var ok = await showConfirm({
@@ -3492,6 +3500,7 @@
           cancelText: "Keep Working",
           tone: "amber"
         });
+        if (mySeq !== _hashChangeSeq) return;
         if (!ok) {
           _suppressHashChange = true;
           try {
@@ -3871,6 +3880,7 @@
     getStoredAffiliateCode: getStoredAffiliateCode,
     startGoogleSignIn: startGoogleSignIn,
     sendEmailOtp: sendEmailOtp,
+    adoptAuthenticatedSession: adoptAuthenticatedSession,
     verifyEmailOtp: verifyEmailOtp,
     resendEmailOtp: resendEmailOtp,
     signOut: signOut,
